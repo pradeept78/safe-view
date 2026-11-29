@@ -25,6 +25,7 @@ const RULES = [
   ['POST', /^\/api\/expenses$/, 'Added an expense'],
   ['DELETE', /^\/api\/expenses\/\d+$/, 'Deleted an expense'],
   ['POST', /^\/api\/shop-dues$/, 'Added a shop bill to pay'],
+  ['PUT', /^\/api\/profit-shares$/, 'Changed the profit shares'],
   ['POST', /^\/api\/shop-dues\/\d+\/pay$/, 'Paid a shop bill'],
   ['DELETE', /^\/api\/shop-dues\/\d+$/, 'Deleted a shop bill to pay'],
   ['POST', /^\/api\/investments$/, 'Added an investment'],

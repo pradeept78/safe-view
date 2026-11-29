@@ -214,3 +214,21 @@ test('a shop bill to pay becomes a shop expense once paid, and comes back if tha
   assert.equal((await call(admin, 'GET', '/api/shop-dues')).body.total, 11000);
   assert.equal((await call(null, 'GET', '/api/shop-dues')).status, 401);
 });
+
+test('profit shares must add up to 100%, and only the admin changes them', async () => {
+  const admin = await login('admin');
+  const partner = await login('partner2');
+  assert.deepEqual((await call(partner, 'GET', '/api/profit-shares')).body.shares, []);
+  const good = [{ person: 'pradeep', percent: 18 }, { person: 'venky', percent: 18 }, { person: 'Kiran', percent: 64 }];
+  assert.equal((await call(partner, 'PUT', '/api/profit-shares', { shares: good })).status, 403);
+  const short = await call(admin, 'PUT', '/api/profit-shares', { shares: good.slice(0, 2) });
+  assert.equal(short.status, 400);
+  assert.match(short.body.error, /36%/);
+  assert.equal((await call(admin, 'PUT', '/api/profit-shares', { shares: [...good, { person: 'Venky', percent: 0.5 }] })).status, 400);
+  assert.equal((await call(admin, 'PUT', '/api/profit-shares', { shares: [{ person: '', percent: 100 }] })).status, 400);
+  const saved = await call(admin, 'PUT', '/api/profit-shares', { shares: good });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.body.shares, [{ person: 'Kiran', percent: 64 }, { person: 'pradeep', percent: 18 }, { person: 'venky', percent: 18 }]);
+  assert.deepEqual((await call(partner, 'GET', '/api/profit-shares')).body.shares, saved.body.shares);
+  assert.equal((await call(null, 'GET', '/api/profit-shares')).status, 401);
+});

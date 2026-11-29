@@ -972,3 +972,17 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 .due-actions{white-space:nowrap;text-align:right}
 .due-actions .btn+.btn{margin-left:6px}
 .pay-due-amount{grid-column:1/-1;margin:0 0 4px;font-size:15px}
+
+/* Summary */
+.summary-cards{margin-bottom:18px}
+.summary-cards .card-head{margin-bottom:6px}
+.summary-cards .see-all{font-size:12.5px;white-space:nowrap}
+.totals .loss{color:var(--red-fg)}.totals .gain{color:var(--green-fg)}
+.due-mini{list-style:none;margin:10px 0 0;padding:8px 0 0;border-top:1px dashed var(--line);font-size:12.5px;color:var(--muted)}
+.due-mini li{display:flex;justify-content:space-between;gap:10px;padding:2px 0}
+.share-table .loss{color:var(--red-fg)}.share-table .gain{color:var(--green-fg)}
+.share-table .total-row td{font-weight:800}
+@media (min-width:641px){.share-table .total-row td{border-top:2px solid var(--line)}}
+.percent-input{display:flex;align-items:center;gap:6px}.percent-input input{flex:1}.percent-input i{font-style:normal;color:var(--muted);font-weight:700}
+.share-total{grid-column:1/-1;margin:0;font-weight:800}
+.share-total.gain{color:var(--green-fg)}.share-total.loss{color:var(--red-fg)}

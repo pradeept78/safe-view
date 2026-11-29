@@ -164,6 +164,11 @@ function createSchema(db) {
       created_by INTEGER NOT NULL REFERENCES users(id),
       created_at TEXT NOT NULL
     );
+    -- How the partners split the profit, as agreed between them. Each row is one person's percent.
+    CREATE TABLE IF NOT EXISTS profit_shares (
+      person TEXT PRIMARY KEY,
+      percent REAL NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS activity_log (
       id INTEGER PRIMARY KEY,
       who TEXT NOT NULL,

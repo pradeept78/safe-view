@@ -267,6 +267,35 @@ function registerAccountRoutes(app, { db, requireLogin, requireAdmin, Problem, t
     res.status(201).json({ added: rows.length, total });
   });
 
+  // The profit split agreed between the partners. Only the admin changes it, and it must add up to 100%.
+  const readShares = () => db.prepare('SELECT person, percent FROM profit_shares ORDER BY percent DESC, person').all();
+  app.get('/api/profit-shares', requireLogin, (req, res) => res.json({ shares: readShares() }));
+
+  app.put('/api/profit-shares', requireLogin, requireAdmin, (req, res) => {
+    const list = Array.isArray(req.body.shares) ? req.body.shares : [];
+    if (list.length > 20) throw new Problem(400, 'Add up to 20 people');
+    const seen = new Set();
+    const shares = list.map((share) => ({ person: text(share.person, 80), percent: round2(Number(share.percent)) }))
+      .filter((share) => share.person || share.percent)
+      .map((share) => {
+        if (!share.person) throw new Problem(400, 'Enter a name for every share');
+        if (!Number.isFinite(share.percent) || share.percent <= 0 || share.percent > 100) throw new Problem(400, `Enter a percent between 0 and 100 for ${share.person}`);
+        const key = share.person.toLowerCase();
+        if (seen.has(key)) throw new Problem(400, `${share.person} is listed twice`);
+        seen.add(key);
+        return share;
+      });
+    const total = round2(shares.reduce((amount, share) => amount + share.percent, 0));
+    if (shares.length && Math.abs(total - 100) > 0.01) throw new Problem(400, `The shares add up to ${total}%. They must add up to 100%.`);
+    db.transaction(() => {
+      db.prepare('DELETE FROM profit_shares').run();
+      const insert = db.prepare('INSERT INTO profit_shares (person, percent) VALUES (?, ?)');
+      shares.forEach((share) => insert.run(share.person, share.percent));
+    })();
+    res.locals.activityDetail = shares.map((share) => `${share.person} ${share.percent}%`).join(', ');
+    res.json({ shares: readShares() });
+  });
+
   // Shop bills still to pay, such as rent. They are not counted as spent until paid.
   app.get('/api/shop-dues', requireLogin, (req, res) => {
     const open = db.prepare(`

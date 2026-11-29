@@ -38,6 +38,7 @@ const ICONS = {
   enquiries: '<path d="M4 5h16v11H9l-5 4zM8 10h8"/>',
   insights: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.500 10.900c.6.5 1 1.200 1 2.100h5c0-.9.4-1.600 1-2.100A6 6 0 0 0 12 3z"/>',
   overview: '<path d="M4 13h6V4H4zM14 20h6v-9h-6zM14 7h6V4h-6zM4 20h6v-3H4z"/>',
+  summary: '<path d="M5 3h14v18H5zM9 8h6M9 12h6M9 16h3"/>',
   quotations: '<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13l2 2 4-4"/>',
   projects: '<path d="M3 7h7l2 3h9v10H3zM3 7V4h6l2 3"/>',
   accounts: '<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>',
@@ -69,6 +70,7 @@ function goTo(target) {
     return open('#/quotations', quotationsPage);
   }
   if (kind === 'tab') return root.querySelector(`[data-tab="${value}"]`)?.click();
+  if (kind === 'page') { location.hash = `#/${value}`; return undefined; }
   if (kind === 'scroll') return document.getElementById(value)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   location.hash = target;
 }
@@ -76,7 +78,7 @@ function goTo(target) {
 function shell(active, content) {
   const link = (hash, label) => `<a href="#/${hash}" class="${active === hash ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[hash]}</svg>${label}</a>`;
   const tab = (hash, label) => `<a href="#/${hash}" class="${active === hash ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[hash]}</svg>${label}</a>`;
-  const more = [['insights', 'Insights'], ['accounts', 'Monthly Accounts'], ['investment', 'Investment'], ['enquiries', 'Enquiries'], ['rates', 'Materials & Rates'], ...(me.role === 'admin' ? [['users', 'Users'], ['activity', 'Activity']] : []), ['settings', 'Settings'], ['account', 'My Account']];
+  const more = [['summary', 'Summary'], ['insights', 'Insights'], ['accounts', 'Monthly Accounts'], ['investment', 'Investment'], ['enquiries', 'Enquiries'], ['rates', 'Materials & Rates'], ...(me.role === 'admin' ? [['users', 'Users'], ['activity', 'Activity']] : []), ['settings', 'Settings'], ['account', 'My Account']];
   const moreActive = more.some(([hash]) => hash === active);
   const navScroll = root.querySelector('.side nav')?.scrollTop || 0;
   root.innerHTML = `
@@ -85,7 +87,7 @@ function shell(active, content) {
         <img src="/img/word-t.png" alt="Safe View Glass Solutions">
         <button type="button" class="search-btn" id="searchBtn" aria-label="Search bills and customers"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.500-3.500"/></svg><span>Search</span><kbd>⌘K</kbd></button>
         <button type="button" class="quick-btn" id="quickAdd" aria-label="Quick add" title="Quick add"><span class="quick-plus" aria-hidden="true">+</span><span class="quick-label">Quick add</span></button>
-        <nav aria-label="Dashboard">${link('overview', 'Overview')}${link('insights', 'Insights')}${link('bills', 'Bills')}${link('quotations', 'Quotations')}${link('projects', 'Projects')}${link('accounts', 'Monthly Accounts')}${link('investment', 'Investment')}${link('enquiries', 'Enquiries')}${link('rates', 'Materials & Rates')}${me.role === 'admin' ? link('users', 'Users') + link('activity', 'Activity') : ''}${link('settings', 'Settings')}${link('account', 'My Account')}</nav>
+        <nav aria-label="Dashboard">${link('overview', 'Overview')}${link('summary', 'Summary')}${link('insights', 'Insights')}${link('bills', 'Bills')}${link('quotations', 'Quotations')}${link('projects', 'Projects')}${link('accounts', 'Monthly Accounts')}${link('investment', 'Investment')}${link('enquiries', 'Enquiries')}${link('rates', 'Materials & Rates')}${me.role === 'admin' ? link('users', 'Users') + link('activity', 'Activity') : ''}${link('settings', 'Settings')}${link('account', 'My Account')}</nav>
         <div class="who">
           <a class="avatar" href="#/account" aria-label="My Account">${esc(me.name.charAt(0).toUpperCase())}</a>
           <div><b>${esc(me.name)}</b><span>${me.role === 'admin' ? 'Admin' : 'Partner'}</span></div>
@@ -1577,6 +1579,86 @@ async function overviewPage() {
   wireTrend(o.months, PAYBACK);
 }
 
+// ----- Summary -----
+// Everything that matters on one page: money in, profit, what is owed either way, and each partner's share.
+async function summaryPage() {
+  const month = today().slice(0, 7);
+  const [o, inv, dues, now, { shares }] = await Promise.all([
+    api('/api/overview'), api('/api/investments'), api('/api/shop-dues'), api(`/api/accounts?month=${month}`), api('/api/profit-shares'),
+  ]);
+  const row = (label, value, strong, tone) => `<div class="${strong ? 'strong' : ''}"><span>${esc(label)}</span><span class="${tone || ''}">${esc(value)}</span></div>`;
+  const signed = (value) => (value < 0 ? 'loss' : value > 0 ? 'gain' : '');
+  const overdue = dues.open.filter((due) => due.due_on < today()).length;
+  const weOwe = o.vendorDue + dues.total;
+  const shareRows = shares.map((s) => `<tr><td>${esc(s.person)}</td><td class="n">${s.percent}%</td>
+    <td class="n">${money((o.confirmedProfit * s.percent) / 100)}</td><td class="n ${signed(o.afterExpenses)}">${money((o.afterExpenses * s.percent) / 100)}</td></tr>`).join('');
+  shell('summary', `
+    <div class="head"><h1>Summary</h1></div>
+    <div id="msg"></div>
+    <div class="kpis">
+      ${kpi('Total invested', wholeMoney(o.investment), `${wholeMoney(inv.spentOnShop)} spent on shop in all`, 'blue', 'page:investment')}
+      ${kpi('Confirmed profit', wholeMoney(o.confirmedProfit), `${o.completed} completed ${o.completed === 1 ? 'project' : 'projects'}`, o.confirmedProfit < 0 ? 'red' : 'green', 'projects:completed')}
+      ${kpi('Profit after shop expenses', wholeMoney(o.afterExpenses), `${wholeMoney(o.expenses)} shop expenses so far`, o.afterExpenses < 0 ? 'red' : 'green', 'page:accounts')}
+      ${kpi('Expected profit', wholeMoney(o.expectedProfit), `${o.inProgress} in progress`, o.expectedProfit < 0 ? 'red' : 'amber', 'projects:running')}
+    </div>
+    <div class="grid3-cards summary-cards">
+      <div class="card"><div class="card-head"><h2>Money owed to us</h2><a class="see-all" href="#/projects">Projects →</a></div><div class="totals plain">
+        ${row('Customers still to pay', wholeMoney(o.toCollect), false, o.toCollect > 0 ? 'loss' : '')}
+        ${row('Billed with GST', wholeMoney(o.billed))}
+        ${row('Received', wholeMoney(o.received), true)}
+      </div></div>
+      <div class="card"><div class="card-head"><h2>Money we owe</h2><a class="see-all" href="#/accounts">Bills to pay →</a></div><div class="totals plain">
+        ${row('Vendors still to pay', wholeMoney(o.vendorDue), false, o.vendorDue > 0 ? 'loss' : '')}
+        ${row(`Shop bills to pay${overdue ? ` (${overdue} overdue)` : ''}`, wholeMoney(dues.total), false, dues.total > 0 ? 'loss' : '')}
+        ${row('Total we owe', wholeMoney(weOwe), true, weOwe > 0 ? 'loss' : '')}
+      </div>
+      ${dues.open.length ? `<ul class="due-mini">${dues.open.slice(0, 4).map((due) => `<li><span>${esc(due.description || due.category)}</span><span>${esc(wholeMoney(due.amount))}</span></li>`).join('')}</ul>` : ''}</div>
+      <div class="card"><div class="card-head"><h2>${esc(monthLong(month))}</h2><a class="see-all" href="#/accounts">Monthly Accounts →</a></div><div class="totals plain">
+        ${row('Money in', wholeMoney(now.moneyIn))}
+        ${row('Project costs paid', wholeMoney(-now.vendorPaid))}
+        ${row('Shop expenses', wholeMoney(-now.expensesTotal))}
+        ${row('Left over this month', wholeMoney(now.leftOver), true, signed(now.leftOver))}
+      </div>
+      ${now.byCategory.length ? `<ul class="due-mini">${now.byCategory.map((c) => `<li><span>${esc(c.category)}</span><span>${esc(wholeMoney(c.amount))}</span></li>`).join('')}</ul>` : ''}</div>
+      <div class="card"><div class="card-head"><h2>Investment by person</h2><a class="see-all" href="#/investment">Investment →</a></div><div class="totals plain">
+        ${inv.byPerson.map((p) => row(p.person, wholeMoney(p.amount))).join('') || '<p class="muted">Nothing added yet.</p>'}
+        ${row('Total invested', wholeMoney(o.investment), true)}
+      </div></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Profit share</h2>${me.role === 'admin' ? '<button type="button" class="btn" id="editShares">Edit Shares</button>' : ''}</div>
+      ${shares.length ? `<div class="scroll"><table class="share-table"><tr><th>Partner</th><th class="n">Share</th><th class="n">Of confirmed profit</th><th class="n">Of profit after shop expenses</th></tr>${shareRows}
+        <tr class="total-row"><td>Total</td><td class="n">100%</td><td class="n">${money(o.confirmedProfit)}</td><td class="n ${signed(o.afterExpenses)}">${money(o.afterExpenses)}</td></tr></table></div>
+      <p class="muted" style="margin-bottom:0">Profit after shop expenses is what is really left to share. While it is below zero, each partner's part shows their share of the shortfall.</p>`
+    : `<p class="muted" style="margin:0">No profit split set yet.${me.role === 'admin' ? ' Use Edit Shares to enter each partner\'s percent.' : ' Ask the admin to set it.'}</p>`}
+    </div>`);
+  const edit = document.getElementById('editShares');
+  if (!edit) return;
+  edit.onclick = () => {
+    const names = [...new Set([...shares.map((s) => s.person), ...inv.people, ...inv.byPerson.map((p) => p.person)])];
+    const percentOf = (name) => shares.find((s) => s.person === name)?.percent ?? '';
+    openFormPopup({
+      title: 'Profit share',
+      fields: `${names.map((name, index) => `<label class="half">${esc(name)}<input type="hidden" name="person${index}" value="${esc(name)}"><span class="percent-input"><input type="number" name="percent${index}" min="0" max="100" step="0.01" inputmode="decimal" value="${percentOf(name)}"><i>%</i></span></label>`).join('')}
+        <p class="wide share-total" id="shareTotal"></p>`,
+      note: 'Leave a box empty for anyone who does not share in the profit. The shares must add up to 100%.',
+      saveLabel: 'Save Shares',
+      onInput: (form) => {
+        const total = names.reduce((sum, _, index) => sum + (Number(form.elements[`percent${index}`].value) || 0), 0);
+        const box = document.getElementById('shareTotal');
+        box.textContent = `Total ${Math.round(total * 100) / 100}%`;
+        box.className = `wide share-total ${Math.abs(total - 100) < 0.01 ? 'gain' : 'loss'}`;
+      },
+      onSave: async (values) => {
+        const list = names.map((_, index) => ({ person: values[`person${index}`], percent: values[`percent${index}`] })).filter((s) => s.percent !== '');
+        await api('/api/profit-shares', 'PUT', { shares: list });
+        await summaryPage();
+        showToast('Profit share saved');
+      },
+    });
+  };
+}
+
 // ----- Quotation report -----
 const monthStart = () => `${today().slice(0, 7)}-01`;
 const QUOTE_PAGE = window.innerWidth <= 640 ? 10 : 25;
@@ -2428,6 +2510,7 @@ async function route() {
   try {
     if (page === 'bill') await billPage(id);
     else if (page === 'insights') await insightsPage();
+    else if (page === 'summary') await summaryPage();
     else if (page === 'bills') await billsPage();
     else if (page === 'quotations') await quotationsPage();
     else if (page === 'projects') await projectsPage();
