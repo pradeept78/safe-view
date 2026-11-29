@@ -23,7 +23,7 @@
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:500 15px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
-h1{font:600 clamp(28px,3.4vw,36px)/1.1 var(--serif);margin:0;letter-spacing:-.005em}
+h1{font:600 clamp(24px,2.4vw,28px)/1.15 var(--serif);margin:0;letter-spacing:-.005em}
 h2{font-size:15px;font-weight:700;margin:0 0 14px}
 a{color:inherit}
 
@@ -1137,3 +1137,31 @@ a.flow-row:hover{background:color-mix(in srgb,var(--ink) 5%,transparent)}
 .money-grid .notices-card{margin:0}
 @media (min-width:761px){.money-grid{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}}
 @media (min-width:1500px){.money-grid{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}}
+
+/* Home headline, compact: figure left, meaning right, tiles below */
+.home-hero{padding:18px 20px;gap:14px}
+.home-hero .hero-main{display:flex !important;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 24px}
+.home-hero .hero-number{font-size:34px;margin:4px 0 2px}
+.home-hero .hero-sub{margin:0}
+.home-hero .hero-meaning{display:flex;flex-direction:column;align-items:flex-end;gap:8px;max-width:560px}
+.home-hero .setup-note{margin:0}
+.home-hero .hero-progress{width:100%;max-width:none}
+.home-hero .hero-strip .stat{padding:11px 14px}
+.home-hero .hero-strip .stat b{font-size:21px;margin-top:3px}
+@media (max-width:760px){
+  .home-hero{padding:16px}
+  .home-hero .hero-number{font-size:30px}
+  .home-hero .hero-meaning{align-items:stretch;max-width:none}
+  .home-hero .hero-meaning .see-all{align-self:flex-start}
+}
+.invest-hero .hero-meaning{flex:1 1 320px;align-items:stretch}
+.invest-hero .split-key{justify-content:flex-end}
+@media (max-width:760px){.invest-hero .split-key{justify-content:flex-start}}
+
+/* Sections that start closed on every screen, such as the details at the bottom of Home */
+.fold.closed{margin-bottom:12px}
+.fold.closed>summary{display:flex;align-items:center;justify-content:space-between;min-height:48px;padding:0 16px;border:1px solid var(--line);border-radius:14px;background:var(--card);font-weight:700;font-size:14.5px;list-style:none;cursor:pointer}
+.fold.closed>summary::-webkit-details-marker{display:none}
+.fold.closed>summary::after{content:'+';color:var(--muted);font-size:20px;font-weight:500}
+.fold.closed[open]>summary{margin-bottom:12px}
+.fold.closed[open]>summary::after{content:'–'}
