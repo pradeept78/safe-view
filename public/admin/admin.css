@@ -1063,3 +1063,26 @@ a.flow-row:hover{background:color-mix(in srgb,var(--ink) 5%,transparent)}
   .month-list details.empty-month summary{color:var(--muted)}
   .month-list-total{display:flex;justify-content:space-between;padding:11px 2px 4px;font-weight:800}
 }
+
+/* Summary: owe, this month and profit share sit in one row on wide screens */
+@media (min-width:1100px){.flow-grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:761px) and (max-width:1099px){.flow-grid.three>:last-child:nth-child(odd){grid-column:1/-1}}
+
+/* Bills to pay on phones: what and how much on one line, when and the buttons on the next */
+.phone-only{display:none}
+@media (max-width:640px){
+  .scroll table.dues-table td[data-label="Details"]{display:none}
+  .dues-table .phone-only{display:block;margin-top:1px;font-size:12.5px;font-weight:500;color:var(--muted)}
+  .scroll table.dues-table td.due-actions{order:4;margin-left:auto;display:flex;align-items:center;gap:4px}
+  .dues-table .due-actions .btn.small{min-height:36px;padding:6px 12px}
+}
+
+/* Summary headline on wide screens: the figure on top, the four tiles in one row under it, like the Overview */
+@media (min-width:1100px){
+  .summary-hero{grid-template-columns:minmax(0,1fr);gap:16px}
+  .hero-main{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:32px;align-items:end}
+  .hero-main>small,.hero-main>.hero-number,.hero-main>.hero-sub{grid-column:1}
+  .hero-main>.hero-progress{grid-column:2;grid-row:1/4;align-self:end;max-width:560px;justify-self:end;width:100%}
+  .hero-main>.see-all{grid-column:2;justify-self:end}
+  .hero-strip{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
