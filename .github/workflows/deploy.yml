@@ -1,0 +1,62 @@
+# Every push to main: run all the tests, including the screen tests in Chrome.
+# If they all pass, update the live server the same way as running deploy/docker-update.sh by hand
+# (it backs up the database first). If any test fails, nothing is deployed.
+#
+# Needs three repository secrets (GitHub > Settings > Secrets and variables > Actions):
+#   DEPLOY_HOST     the server address, such as 15.135.34.182
+#   DEPLOY_USER     the login on the server, such as ubuntu
+#   DEPLOY_SSH_KEY  a private key made only for deploying (see deploy/AUTO-DEPLOY.md)
+# Until they are added, tests still run on every push and the deploy step says it was skipped.
+
+name: Test and deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update the live server
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_USER" ] || [ -z "$DEPLOY_SSH_KEY" ]; then
+            echo "::notice::Deploy skipped. Add DEPLOY_HOST, DEPLOY_USER and DEPLOY_SSH_KEY to turn on automatic deploys."
+            exit 0
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 \
+            "$DEPLOY_USER@$DEPLOY_HOST" 'cd ~/safe-view-docker && sudo bash deploy/docker-update.sh'
+      - name: Check the site is up
+        if: ${{ success() }}
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            if curl -fsS https://safeviewglasssolutions.in/api/health >/dev/null; then echo "Site is up"; exit 0; fi
+            sleep 10
+          done
+          echo "::error::The site did not answer after the deploy"; exit 1
