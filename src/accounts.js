@@ -213,8 +213,14 @@ function registerAccountRoutes(app, { db, requireLogin, requireAdmin, Problem, t
     const entries = db.prepare(`
       SELECT i.*, u.name AS created_by_name FROM investments i JOIN users u ON u.id = i.created_by
       ORDER BY i.date DESC, i.id DESC`).all();
+    const total = sum(entries);
+    // Shop expenses are paid from the shop's own money, such as project profit, so together with
+    // the partners' investment they make up everything spent on the shop.
+    const shopExpenses = round2(db.prepare('SELECT COALESCE(SUM(amount), 0) AS amount FROM expenses').get().amount);
     res.json({
-      total: sum(entries),
+      total,
+      shopExpenses,
+      spentOnShop: round2(total + shopExpenses),
       byPerson: db.prepare('SELECT person, ROUND(SUM(amount), 2) AS amount FROM investments GROUP BY person ORDER BY SUM(amount) DESC').all(),
       byPurpose: db.prepare('SELECT paid_for AS paidFor, ROUND(SUM(amount), 2) AS amount FROM investments GROUP BY paid_for ORDER BY SUM(amount) DESC').all(),
       people: db.prepare('SELECT name FROM users WHERE active = 1 ORDER BY id').all().map((user) => user.name),
