@@ -123,6 +123,14 @@ function shell(active, content) {
   };
   document.getElementById('quickAdd').onclick = () => openQuickAdd();
   root.querySelectorAll('[data-go]').forEach((tile) => { tile.onclick = () => goTo(tile.dataset.go); });
+  root.querySelectorAll('[data-more]').forEach((button) => {
+    button.onclick = () => {
+      const box = button.closest('.more-box');
+      const open = box.classList.toggle('open');
+      button.textContent = open ? 'Show less' : button.dataset.more;
+      button.setAttribute('aria-expanded', String(open));
+    };
+  });
   document.getElementById('searchBtn').onclick = openSearch;
   const flipTheme = () => window.setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
   document.getElementById('themeBtn').onclick = flipTheme;
@@ -252,6 +260,13 @@ function renderLogin() {
 }
 
 // Open on a laptop. On a phone it folds to one line, which keeps long pages short.
+// Long lists start short: items after the first few are hidden until "Show all" is tapped.
+const moreButton = (total, shown, what = '') => {
+  if (total <= shown) return '';
+  const label = `Show all ${total}${what ? ` ${what}` : ''}`;
+  return `<button type="button" class="more-toggle" data-more="${esc(label)}" aria-expanded="false">${esc(label)}</button>`;
+};
+const extra = (index, shown) => (index >= shown ? ' extra' : '');
 const fold = (title, content) => `<details class="fold" ${window.innerWidth > 640 ? 'open' : ''}><summary>${esc(title)}</summary>${content}</details>`;
 
 // A row of tap filters. The caller decides what a tap does.
@@ -1582,17 +1597,18 @@ async function overviewPage() {
 // ----- Summary -----
 // A card in the style of the FinFlow dashboard: total in the head, a thin bar of what makes it up,
 // rows that open their page, and a tinted last line with the answer.
-function flowCard({ title, total, tone = '', segments = [], rows, foot, action = '' }) {
+function flowCard({ title, total, tone = '', segments = [], rows, foot, action = '', limit = Infinity }) {
   const sum = segments.reduce((all, part) => all + Math.max(part.value, 0), 0);
   const bar = sum > 0 ? `<div class="flow-bar" role="img" aria-label="${esc(title)}: ${esc(segments.filter((part) => part.value > 0).map((part) => `${part.label} ${wholeMoney(part.value)}`).join(', '))}">${segments.filter((part) => part.value > 0).map((part) => `<i title="${esc(part.label)} ${esc(wholeMoney(part.value))}" style="flex-grow:${part.value / sum};background:${part.colour}"></i>`).join('')}</div>` : '';
-  const line = (row) => {
+  const line = (row, index) => {
+    const hide = index >= limit ? ' extra' : '';
     const inner = `<span class="flow-label">${row.colour ? `<i style="background:${row.colour}"></i>` : ''}<span><b>${esc(row.label)}</b>${row.sub ? `<small>${esc(row.sub)}</small>` : ''}</span></span><span class="flow-value ${row.tone || ''}">${esc(row.value)}${row.href ? '<em aria-hidden="true">→</em>' : ''}</span>`;
-    return row.href ? `<a class="flow-row" href="${esc(row.href)}">${inner}</a>` : `<div class="flow-row">${inner}</div>`;
+    return row.href ? `<a class="flow-row${hide}" href="${esc(row.href)}">${inner}</a>` : `<div class="flow-row${hide}">${inner}</div>`;
   };
   return `<section class="card flow-card">
     <div class="flow-head"><h2>${esc(title)}</h2><span class="flow-actions">${action}<b class="flow-total ${tone}">${esc(total)}</b></span></div>
     ${bar}
-    <div class="flow-rows">${rows.map(line).join('') || '<p class="muted flow-empty">Nothing here.</p>'}</div>
+    <div class="flow-rows more-box">${rows.map(line).join('') || '<p class="muted flow-empty">Nothing here.</p>'}${moreButton(rows.length, limit)}</div>
     ${foot ? `<div class="flow-foot ${foot.tone || ''}"><span><b>${esc(foot.label)}</b>${foot.sub ? `<small>${esc(foot.sub)}</small>` : ''}</span><b>${esc(foot.value)}</b></div>` : ''}
   </section>`;
 }
@@ -1608,6 +1624,7 @@ function regularCostCard(category, expenses, dues) {
   const owedTotal = owed.reduce((all, d) => all + d.amount, 0);
   const repeats = dues.repeats.filter((r) => same(r.category));
   return flowCard({
+    limit: 3,
     title: category === 'Staff' ? 'Staff payments' : category,
     total: `${wholeMoney(paidTotal)} paid`,
     segments: [{ label: 'Paid', value: paidTotal, colour: 'var(--split-left)' }, { label: 'Still to pay', value: owedTotal, colour: 'var(--split-installation)' }],
@@ -1635,6 +1652,10 @@ function expenseMonthsCard(spent) {
       ${spent.months.map((m) => `<tr${m.total ? '' : ' class="empty-month"'}><td><a href="#/accounts" data-open-month="${esc(m.month)}">${esc(monthLong(m.month))}</a></td>${spent.categories.map((c) => `<td class="n${m.byCategory[c] ? '' : ' nil'}">${cell(m.byCategory[c])}</td>`).join('')}<td class="n"><b>${cell(m.total)}</b></td></tr>`).join('')}
       <tr class="total-row"><td>All months</td>${spent.categories.map((c) => `<td class="n">${money(spent.totals[c])}</td>`).join('')}<td class="n">${money(spent.total)}</td></tr>
     </table></div>
+    <div class="month-list">${spent.months.map((m) => `<details${m.total ? '' : ' class="empty-month"'}><summary><span>${esc(monthLong(m.month))}</span><b>${m.total ? money(m.total) : '–'}</b></summary>
+      ${spent.categories.filter((c) => m.byCategory[c]).map((c) => `<div><span>${esc(c)}</span><span>${money(m.byCategory[c])}</span></div>`).join('') || '<p class="muted">Nothing paid this month.</p>'}
+      <a href="#/accounts" data-open-month="${esc(m.month)}">Open in Monthly Accounts →</a></details>`).join('')}
+      <div class="month-list-total"><span>All months</span><b>${money(spent.total)}</b></div></div>
     <p class="muted" style="margin-bottom:0">Paid expenses only. Bills still to pay are listed under Money we owe. Tap a month to open it in Monthly Accounts.</p>
   </section>`;
 }
@@ -1714,18 +1735,6 @@ async function summaryPage() {
       : { label: 'No split set yet', sub: me.role === 'admin' ? 'Use Edit to enter each partner\'s percent' : 'Ask the admin to set it', value: '' },
   });
 
-  const investCard = flowCard({
-    title: 'Investment',
-    total: wholeMoney(o.investment),
-    tone: 'blue',
-    segments: inv.byPerson.map((p) => ({ label: p.person, value: p.amount, colour: colour(p.person) })),
-    rows: [
-      ...inv.byPerson.map((p) => ({ label: p.person, sub: `${o.investment > 0 ? Math.round((p.amount / o.investment) * 100) : 0}% of the investment`, value: wholeMoney(p.amount), href: '#/investment', colour: colour(p.person) })),
-      { label: 'Paid from shop money', sub: 'Shop expenses paid from project profit', value: wholeMoney(inv.shopExpenses), href: '#/accounts' },
-    ],
-    foot: { label: 'Total spent on shop', sub: 'Investment plus shop expenses', value: wholeMoney(inv.spentOnShop) },
-  });
-
   shell('summary', `
     <div class="head"><h1>Summary</h1></div>
     <div id="msg"></div>
@@ -1734,7 +1743,6 @@ async function summaryPage() {
       <div id="oweCard">${oweCard}</div>
       ${monthCard}
       ${shareCard}
-      ${investCard}
     </div>
     <div class="flow-grid regular-grid">${REGULAR_COSTS.map((category) => regularCostCard(category, regular.expenses, dues)).join('')}</div>
     ${expenseMonthsCard(spent)}`);
@@ -2179,7 +2187,7 @@ async function accountsPage() {
     : '<p class="muted" style="margin:0">Nothing waiting to be paid. Add rent or any other shop bill you owe, so it is not forgotten.</p>'}
       ${dues.repeats.length ? `<div class="repeats"><h3>Every month</h3>${dues.repeats.map((r) => `<div class="repeat-row"><span><b>${esc(r.description || r.category)}</b><small>${esc(r.category)} · ${esc(money(r.amount))} due on the ${ordinal(r.day)}, next in ${esc(monthLong(r.nextMonth))}</small></span>${me.role === 'admin' ? `<button type="button" class="btn small" data-stop-repeat="${r.id}">Stop</button>` : ''}</div>`).join('')}</div>` : ''}
     </div>
-    <div class="card">
+    ${fold('Money in and expenses by category', `<div class="card">
       <div class="split">
         <div class="totals plain">
           <h2>Money in</h2>
@@ -2193,7 +2201,7 @@ async function accountsPage() {
         </div>
       </div>
       <p class="muted" style="margin-bottom:0">Money in includes GST collected from customers, so left over is not the same as profit.</p>
-    </div>
+    </div>`)}
     <div class="card">
       <div class="card-head" id="shopExpenses"><h2>Shop expenses</h2><button type="button" class="btn main" data-quick="expense">+ Add Expense</button></div>
       ${a.expenses.length ? `<div class="scroll"><table class="ledger"><tr><th>Date</th><th>Category</th><th>Details</th><th>Paid by</th><th>Added by</th><th class="n">Amount</th><th></th></tr>${rows}</table></div>` : ''}
@@ -2304,8 +2312,8 @@ async function investmentPage() {
   }
   const order = [...data.people, ...data.byPerson.map((p) => p.person).filter((name) => !data.people.includes(name)).sort()];
   const colour = (person) => PERSON_COLOURS[order.indexOf(person) % PERSON_COLOURS.length];
-  const rows = data.entries.map((x) => `
-    <tr><td>${shortDate(x.date)}</td><td>${esc(x.person)}</td><td>${esc(x.paid_for)}</td><td>${methodBadge(x.method)}</td><td>${esc(x.note)}</td><td class="n">${money(x.amount)}</td><td>${removeButton('investments', x.id)}</td></tr>`).join('');
+  const rows = data.entries.map((x, index) => `
+    <tr class="${extra(index, 10).trim()}"><td>${shortDate(x.date)}</td><td>${esc(x.person)}</td><td>${esc(x.paid_for)}</td><td>${methodBadge(x.method)}</td><td>${esc(x.note)}</td><td class="n">${money(x.amount)}</td><td>${removeButton('investments', x.id)}</td></tr>`).join('');
   shell('investment', `
     <div class="head"><h1>Shop Investment</h1></div>
     <div id="msg"></div>
@@ -2322,16 +2330,17 @@ async function investmentPage() {
         <p class="muted split-help">Based on the money each person put in. Your partnership agreement decides how profit is shared.</p>`
     : '<p class="muted chart-empty">Nothing added yet.</p>'}
       </div>
-      <div class="card">
+      <div class="card more-box">
         <h2>Paid for</h2>
         <div class="totals plain">
-          ${data.byPurpose.map((p) => `<div><span>${esc(p.paidFor)}</span><span>${wholeMoney(p.amount)}</span></div>`).join('') || '<p class="muted">Nothing added yet.</p>'}
+          ${data.byPurpose.map((p, index) => `<div class="${extra(index, 5).trim()}"><span>${esc(p.paidFor)}</span><span>${wholeMoney(p.amount)}</span></div>`).join('') || '<p class="muted">Nothing added yet.</p>'}
         </div>
+        ${moreButton(data.byPurpose.length, 5, 'items')}
       </div>
     </div>
     <div class="card">
       <div class="card-head"><h2>Investment entries</h2><div class="card-actions"><button type="button" class="btn" id="pasteMany">Paste many</button><button type="button" class="btn main" data-quick="investment">+ Add Investment</button></div></div>
-      ${data.entries.length ? `<div class="scroll"><table class="ledger"><tr><th>Date</th><th>Who paid</th><th>Paid for</th><th>Paid by</th><th>Note</th><th class="n">Amount</th><th></th></tr>${rows}</table></div>` : ''}
+      ${data.entries.length ? `<div class="more-box"><div class="scroll"><table class="ledger"><tr><th>Date</th><th>Who paid</th><th>Paid for</th><th>Paid by</th><th>Note</th><th class="n">Amount</th><th></th></tr>${rows}</table></div>${moreButton(data.entries.length, 10, 'entries')}</div>` : ''}
     </div>`);
   wireMoneyPage(investmentPage);
   document.getElementById('pasteMany').onclick = () => {
