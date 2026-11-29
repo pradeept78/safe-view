@@ -129,6 +129,13 @@ Changes made there do not reach the app. Password hashes and sign-in sessions ar
 npm test
 ```
 
+This runs the server tests and the screen tests. The screen tests open every dashboard page in
+Google Chrome, on a phone size and a computer size, and fail on any script error or sideways
+scrolling. Without Chrome they are skipped. Set `CHROME_PATH` if Chrome is somewhere else.
+
+Every push to `main` runs these on GitHub and, once set up, deploys automatically.
+See [deploy/AUTO-DEPLOY.md](deploy/AUTO-DEPLOY.md).
+
 ## Copy backups to your Mac
 
 The server makes a backup every night, but those copies live on the same server. Run this from your Mac now and then (weekly is good), so a lost server never means lost data:
