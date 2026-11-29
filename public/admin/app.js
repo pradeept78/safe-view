@@ -271,6 +271,8 @@ const moreButton = (total, shown, what = '') => {
   return `<button type="button" class="more-toggle" data-more="${esc(label)}" aria-expanded="false">${esc(label)}</button>`;
 };
 const extra = (index, shown) => (index >= shown ? ' extra' : '');
+// Starts closed on every screen size, for details most visits do not need.
+const closedFold = (title, content) => `<details class="fold closed"><summary>${esc(title)}</summary>${content}</details>`;
 const fold = (title, content) => `<details class="fold" ${window.innerWidth > 640 ? 'open' : ''}><summary>${esc(title)}</summary>${content}</details>`;
 
 // A row of tap filters. The caller decides what a tap does.
@@ -1638,15 +1640,21 @@ async function homePage() {
   const order = [...inv.people, ...inv.byPerson.map((p) => p.person), ...shares.map((s) => s.person)];
   const colour = (person) => PERSON_COLOURS[[...new Set(order)].indexOf(person) % PERSON_COLOURS.length];
 
-  const hero = `<section class="card summary-hero">
+  // The headline: the profit figure on the left, what it means on the right, and four tiles under it.
+  // The earned-back bar only shows once there is something earned back, so it never shows an empty bar.
+  const hero = `<section class="card summary-hero home-hero">
     <div class="hero-main">
-      <small>Profit after shop expenses</small>
-      <b class="hero-number ${tone(o.afterExpenses)}">${esc(plus(o.afterExpenses))}</b>
-      <p class="hero-sub">${esc(wholeMoney(o.confirmedProfit))} confirmed profit − ${esc(wholeMoney(o.expenses))} shop expenses</p>
-      ${settingUp ? `<p class="setup-note"><b>Setting up the shop.</b> ${esc(wholeMoney(inv.spentOnShop))} spent so far. Completed projects have earned ${esc(wholeMoney(o.confirmedProfit))} towards it.</p>` : ''}
-      <div class="hero-progress"><div class="progress" role="img" aria-label="${earnedBack}% of the investment earned back"><span style="width:${earnedBack}%"></span></div>
-        <span>${o.afterExpenses > 0 ? `${earnedBack}% of ${esc(wholeMoney(o.investment))} invested earned back` : `Nothing earned back yet of ${esc(wholeMoney(o.investment))} invested`}</span></div>
-      <a class="see-all" href="#paybackCard" data-go="scroll:paybackCard">See the Profit vs invested graph →</a>
+      <div class="hero-figure">
+        <small>Profit after shop expenses</small>
+        <b class="hero-number ${tone(o.afterExpenses)}">${esc(plus(o.afterExpenses))}</b>
+        <p class="hero-sub">${esc(wholeMoney(o.confirmedProfit))} confirmed profit − ${esc(wholeMoney(o.expenses))} shop expenses</p>
+      </div>
+      <div class="hero-meaning">
+        ${settingUp ? `<p class="setup-note"><b>Setting up the shop.</b> ${esc(wholeMoney(inv.spentOnShop))} spent so far. Completed projects have earned ${esc(wholeMoney(o.confirmedProfit))} towards it.</p>` : ''}
+        ${o.afterExpenses > 0 ? `<div class="hero-progress"><div class="progress" role="img" aria-label="${earnedBack}% of the investment earned back"><span style="width:${earnedBack}%"></span></div>
+          <span>${earnedBack}% of ${esc(wholeMoney(o.investment))} invested earned back</span></div>` : ''}
+        <a class="see-all" href="#paybackCard" data-go="scroll:paybackCard">Profit vs invested graph →</a>
+      </div>
     </div>
     <div class="stats hero-strip">
       ${stat('Cash from projects', wholeMoney(cash), cash < 0 ? 'red' : 'blue', cash < 0 ? `${wholeMoney(-cash)} more paid out than collected` : `${wholeMoney(o.received)} in, ${wholeMoney(o.vendorPaid + o.expenses)} out`, 'scroll:moneyFlow')}
@@ -1742,9 +1750,9 @@ async function homePage() {
       ${trendCard(months)}
       <div id="paybackCard">${paybackCard({ ...o, months })}</div>
     </div>`)}
-    ${fold('Rent, staff and expenses by month', `<div class="flow-grid regular-grid">${REGULAR_COSTS.map((category) => regularCostCard(category, regular.expenses, dues)).join('')}</div>
+    ${closedFold('Rent, staff and expenses by month', `<div class="flow-grid regular-grid">${REGULAR_COSTS.map((category) => regularCostCard(category, regular.expenses, dues)).join('')}</div>
     ${expenseMonthsCard(spent)}`)}
-    ${fold('Where your sales money goes', `<div class="charts single">${splitCard(o)}</div>
+    ${closedFold('Where your sales money goes', `<div class="charts single">${splitCard(o)}</div>
     <details class="card table-view"><summary>See monthly numbers as a table</summary>
       <div class="scroll"><table><tr><th>Month</th><th class="n">Sales</th><th class="n">Confirmed profit</th><th class="n">Expenses</th><th class="n">After expenses</th><th class="n">Invested so far</th><th class="n">Profit so far</th></tr>${tableRows}</table></div>
     </details>
@@ -2378,13 +2386,17 @@ async function investmentPage() {
   const biggest = data.byPurpose[0];
   if (investView.person && !data.byPerson.some((p) => p.person === investView.person)) investView.person = '';
 
-  const hero = `<section class="card summary-hero invest-hero">
+  const hero = `<section class="card summary-hero home-hero invest-hero">
     <div class="hero-main">
-      <small>Total spent on shop</small>
-      <b class="hero-number blue">${esc(wholeMoney(data.spentOnShop))}</b>
-      <p class="hero-sub">${esc(wholeMoney(data.total))} put in by partners + ${esc(wholeMoney(data.shopExpenses))} paid from project money</p>
+      <div class="hero-figure">
+        <small>Total spent on shop</small>
+        <b class="hero-number blue">${esc(wholeMoney(data.spentOnShop))}</b>
+        <p class="hero-sub">${esc(wholeMoney(data.total))} put in by partners + ${esc(wholeMoney(data.shopExpenses))} paid from project money</p>
+      </div>
+      <div class="hero-meaning">
       ${data.spentOnShop > 0 ? `<div class="hero-progress"><div class="flow-bar hero-split" role="img" aria-label="Partners ${esc(wholeMoney(data.total))}, project money ${esc(wholeMoney(data.shopExpenses))}"><i style="flex-grow:${data.total};background:var(--split-glass)"></i><i style="flex-grow:${data.shopExpenses};background:var(--split-shop)"></i></div>
         <span class="split-key"><i style="background:var(--split-glass)"></i>Partners ${Math.round((data.total / data.spentOnShop) * 100)}% <i style="background:var(--split-shop)"></i>Project money ${100 - Math.round((data.total / data.spentOnShop) * 100)}%</span></div>` : ''}
+      </div>
     </div>
     <div class="stats hero-strip">
       ${stat('Put in by partners', wholeMoney(data.total), 'blue', `${data.byPerson.length} ${data.byPerson.length === 1 ? 'person' : 'people'}`, 'scroll:whoPaid')}
