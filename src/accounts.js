@@ -44,8 +44,8 @@ function registerAccountRoutes(app, { db, requireLogin, requireAdmin, Problem, t
     WHERE v.bill_id = ? ORDER BY v.date, v.id`).all(id);
 
   const addVendorPayment = (entry) => db.prepare(`
-    INSERT INTO vendor_payments (bill_id, vendor_bill_id, date, vendor, description, amount, method, note, created_by, created_at)
-    VALUES (@billId, @vendorBillId, @date, @vendor, @description, @amount, @method, @note, @createdBy, @time)
+    INSERT INTO vendor_payments (bill_id, vendor_bill_id, date, vendor, description, amount_paise, method, note, created_by, created_at)
+    VALUES (@billId, @vendorBillId, @date, @vendor, @description, CAST(ROUND(@amount * 100) AS INTEGER), @method, @note, @createdBy, @time)
   `).run(entry).lastInsertRowid;
 
   function summarise(bill) {
@@ -136,8 +136,8 @@ function registerAccountRoutes(app, { db, requireLogin, requireAdmin, Problem, t
     const payment = paidNow > 0 ? readMoney({ ...req.body, amount: paidNow }) : null;
     const id = db.transaction(() => {
       const { lastInsertRowid } = db.prepare(`
-        INSERT INTO vendor_bills (bill_id, date, vendor, description, amount, category, created_by, created_at)
-        VALUES (@billId, @date, @vendor, @description, @amount, @category, @createdBy, @time)
+        INSERT INTO vendor_bills (bill_id, date, vendor, description, amount_paise, category, created_by, created_at)
+        VALUES (@billId, @date, @vendor, @description, CAST(ROUND(@amount * 100) AS INTEGER), @category, @createdBy, @time)
       `).run({ ...cost, amount, category: req.body.category });
       if (payment) addVendorPayment({ ...cost, ...payment, vendorBillId: lastInsertRowid });
       return lastInsertRowid;
@@ -151,8 +151,8 @@ function registerAccountRoutes(app, { db, requireLogin, requireAdmin, Problem, t
     const { balance } = summarise(bill);
     if (entry.amount > balance) throw new Problem(400, `That is more than the balance of ₹${balance}`);
     const { lastInsertRowid } = db.prepare(`
-      INSERT INTO payments (bill_id, date, amount, method, reference, note, created_by, created_at)
-      VALUES (@billId, @date, @amount, @method, @reference, @note, @createdBy, @time)
+      INSERT INTO payments (bill_id, date, amount_paise, method, reference, note, created_by, created_at)
+      VALUES (@billId, @date, CAST(ROUND(@amount * 100) AS INTEGER), @method, @reference, @note, @createdBy, @time)
     `).run({ ...entry, billId: bill.id, reference: text(req.body.reference, 80), createdBy: req.user.id, time: now() });
     res.status(201).json({ id: lastInsertRowid, createdBy: req.user.name });
   });
@@ -203,8 +203,8 @@ function registerAccountRoutes(app, { db, requireLogin, requireAdmin, Problem, t
     const category = text(req.body.category, 60);
     if (!category) throw new Problem(400, 'Choose or type a category');
     const { lastInsertRowid } = db.prepare(`
-      INSERT INTO expenses (date, category, description, amount, method, note, created_by, created_at)
-      VALUES (@date, @category, @description, @amount, @method, @note, @createdBy, @time)
+      INSERT INTO expenses (date, category, description, amount_paise, method, note, created_by, created_at)
+      VALUES (@date, @category, @description, CAST(ROUND(@amount * 100) AS INTEGER), @method, @note, @createdBy, @time)
     `).run({ ...readMoney(req.body), category, description: text(req.body.description, 200), createdBy: req.user.id, time: now() });
     res.status(201).json({ id: lastInsertRowid });
   });
@@ -234,8 +234,8 @@ function registerAccountRoutes(app, { db, requireLogin, requireAdmin, Problem, t
     if (!person) throw new Problem(400, 'Choose who paid');
     if (!paidFor) throw new Problem(400, 'Enter what this paid for');
     const { lastInsertRowid } = db.prepare(`
-      INSERT INTO investments (date, person, paid_for, amount, method, note, created_by, created_at)
-      VALUES (@date, @person, @paidFor, @amount, @method, @note, @createdBy, @time)
+      INSERT INTO investments (date, person, paid_for, amount_paise, method, note, created_by, created_at)
+      VALUES (@date, @person, @paidFor, CAST(ROUND(@amount * 100) AS INTEGER), @method, @note, @createdBy, @time)
     `).run({ ...readMoney(req.body), person, paidFor, createdBy: req.user.id, time: now() });
     res.status(201).json({ id: lastInsertRowid });
   });
@@ -257,8 +257,8 @@ function registerAccountRoutes(app, { db, requireLogin, requireAdmin, Problem, t
       }
     });
     const insert = db.prepare(`
-      INSERT INTO investments (date, person, paid_for, amount, method, note, created_by, created_at)
-      VALUES (@date, @person, @paidFor, @amount, @method, @note, @createdBy, @time)
+      INSERT INTO investments (date, person, paid_for, amount_paise, method, note, created_by, created_at)
+      VALUES (@date, @person, @paidFor, CAST(ROUND(@amount * 100) AS INTEGER), @method, @note, @createdBy, @time)
     `);
     const time = now();
     db.transaction(() => rows.forEach((row) => insert.run({ ...row, createdBy: req.user.id, time })))();
@@ -304,8 +304,8 @@ function registerAccountRoutes(app, { db, requireLogin, requireAdmin, Problem, t
   };
   const indiaMonth = () => new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 7);
   const addRepeatDue = db.prepare(`
-    INSERT INTO shop_dues (due_on, category, description, amount, note, repeat_id, created_by, created_at)
-    VALUES (@dueOn, @category, @description, @amount, '', @repeatId, @createdBy, @time)`);
+    INSERT INTO shop_dues (due_on, category, description, amount_paise, note, repeat_id, created_by, created_at)
+    VALUES (@dueOn, @category, @description, CAST(ROUND(@amount * 100) AS INTEGER), '', @repeatId, @createdBy, @time)`);
   const catchUpRepeats = db.transaction(() => {
     const thisMonth = indiaMonth();
     for (const repeat of db.prepare('SELECT * FROM shop_due_repeats WHERE active = 1 AND next_month <= ?').all(thisMonth)) {
@@ -350,9 +350,19 @@ function registerAccountRoutes(app, { db, requireLogin, requireAdmin, Problem, t
     res.json({ categories, months: table, totals, total: round2(Object.values(totals).reduce((all, amount) => all + amount, 0)) });
   });
 
+  // Monthly bills are added by a clock, not by someone opening a page: once when the server starts,
+  // then every hour, so a new month's bills appear within the hour of it starting.
+  catchUpRepeats();
+  setInterval(() => {
+    try {
+      catchUpRepeats();
+    } catch (error) {
+      console.error(`Could not add this month's bills: ${error.message}`);
+    }
+  }, 60 * 60 * 1000).unref();
+
   // Shop bills still to pay, such as rent. They are not counted as spent until paid.
   app.get('/api/shop-dues', requireLogin, (req, res) => {
-    catchUpRepeats();
     const open = db.prepare(`
       SELECT d.*, u.name AS created_by_name FROM shop_dues d JOIN users u ON u.id = d.created_by
       WHERE d.expense_id IS NULL ORDER BY d.due_on, d.id`).all();
@@ -379,13 +389,15 @@ function registerAccountRoutes(app, { db, requireLogin, requireAdmin, Problem, t
     const lastInsertRowid = db.transaction(() => {
       // Days after the 28th do not exist in every month, so a repeating bill falls on the 28th at the latest.
       const repeatId = repeats ? db.prepare(`
-        INSERT INTO shop_due_repeats (category, description, amount, day, next_month, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO shop_due_repeats (category, description, amount_paise, day, next_month, created_by, created_at) VALUES (?, ?, CAST(ROUND(? * 100) AS INTEGER), ?, ?, ?, ?)
       `).run(category, description, amount, Math.min(Number(dueOn.slice(8, 10)), 28), nextMonth(dueOn.slice(0, 7)), req.user.id, now()).lastInsertRowid : null;
       return db.prepare(`
-        INSERT INTO shop_dues (due_on, category, description, amount, note, repeat_id, created_by, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO shop_dues (due_on, category, description, amount_paise, note, repeat_id, created_by, created_at)
+        VALUES (?, ?, ?, CAST(ROUND(? * 100) AS INTEGER), ?, ?, ?, ?)
       `).run(dueOn, category, description, amount, text(req.body.note, 300), repeatId, req.user.id, now()).lastInsertRowid;
     })();
+    // A monthly bill that starts in an earlier month gets the months since then straight away.
+    if (repeats) catchUpRepeats();
     res.locals.activityDetail = `${category} ₹${amount} due ${dueOn}${repeats ? ', every month' : ''}`;
     res.status(201).json({ id: lastInsertRowid });
   });
@@ -398,8 +410,8 @@ function registerAccountRoutes(app, { db, requireLogin, requireAdmin, Problem, t
     const payment = readMoney({ ...req.body, amount: due.amount });
     const expenseId = db.transaction(() => {
       const { lastInsertRowid } = db.prepare(`
-        INSERT INTO expenses (date, category, description, amount, method, note, created_by, created_at)
-        VALUES (@date, @category, @description, @amount, @method, @note, @createdBy, @time)
+        INSERT INTO expenses (date, category, description, amount_paise, method, note, created_by, created_at)
+        VALUES (@date, @category, @description, CAST(ROUND(@amount * 100) AS INTEGER), @method, @note, @createdBy, @time)
       `).run({ ...payment, category: due.category, description: due.description, note: due.note, createdBy: req.user.id, time: now() });
       db.prepare('UPDATE shop_dues SET expense_id = ? WHERE id = ?').run(lastInsertRowid, due.id);
       return lastInsertRowid;
@@ -434,7 +446,7 @@ function registerAccountRoutes(app, { db, requireLogin, requireAdmin, Problem, t
     if (!person) throw new Problem(400, 'Choose who paid');
     if (!paidFor) throw new Problem(400, 'Enter what this paid for');
     const next = { ...readMoney(req.body), person, paid_for: paidFor };
-    db.prepare('UPDATE investments SET date = @date, person = @person, paid_for = @paid_for, amount = @amount, method = @method, note = @note WHERE id = @id').run({ ...next, id: entry.id });
+    db.prepare('UPDATE investments SET date = @date, person = @person, paid_for = @paid_for, amount_paise = CAST(ROUND(@amount * 100) AS INTEGER), method = @method, note = @note WHERE id = @id').run({ ...next, id: entry.id });
     res.locals.activityDetail = `${entry.paid_for}: ${changes(entry, next, { date: 'date', person: 'who paid', paid_for: 'paid for', amount: '₹', method: 'paid by', note: 'note' })}`;
     res.json({ ok: true });
   });
@@ -444,7 +456,7 @@ function registerAccountRoutes(app, { db, requireLogin, requireAdmin, Problem, t
     const category = text(req.body.category, 60);
     if (!category) throw new Problem(400, 'Choose or type a category');
     const next = { ...readMoney(req.body), category, description: text(req.body.description, 200) };
-    db.prepare('UPDATE expenses SET date = @date, category = @category, description = @description, amount = @amount, method = @method, note = @note WHERE id = @id').run({ ...next, id: entry.id });
+    db.prepare('UPDATE expenses SET date = @date, category = @category, description = @description, amount_paise = CAST(ROUND(@amount * 100) AS INTEGER), method = @method, note = @note WHERE id = @id').run({ ...next, id: entry.id });
     res.locals.activityDetail = `${entry.description || entry.category}: ${changes(entry, next, { date: 'date', category: 'category', description: 'details', amount: '₹', method: 'paid by', note: 'note' })}`;
     res.json({ ok: true });
   });
@@ -457,7 +469,7 @@ function registerAccountRoutes(app, { db, requireLogin, requireAdmin, Problem, t
     const amount = round2(Number(req.body.amount));
     if (!Number.isFinite(amount) || amount <= 0) throw new Problem(400, 'Enter an amount more than zero');
     const next = { due_on: readDate(req.body.dueOn), category, description: text(req.body.description, 200), amount, note: text(req.body.note, 300) };
-    db.prepare('UPDATE shop_dues SET due_on = @due_on, category = @category, description = @description, amount = @amount, note = @note WHERE id = @id').run({ ...next, id: due.id });
+    db.prepare('UPDATE shop_dues SET due_on = @due_on, category = @category, description = @description, amount_paise = CAST(ROUND(@amount * 100) AS INTEGER), note = @note WHERE id = @id').run({ ...next, id: due.id });
     res.locals.activityDetail = `${due.description || due.category}: ${changes(due, next, { due_on: 'due', category: 'category', description: 'details', amount: '₹', note: 'note' })}`;
     res.json({ ok: true });
   });
