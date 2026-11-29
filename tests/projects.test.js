@@ -143,8 +143,8 @@ test('older vendor payments join a matching cost or become a cost of their own',
   const admin = await login('admin');
   const id = await project(admin);
   const cost = await addBill(admin, id, 6000, { vendor: 'Ramesh Glass' });
-  const old = db.prepare(`INSERT INTO vendor_payments (bill_id, date, vendor, description, amount, method, created_by, created_at)
-    VALUES (?, '2026-10-01', ?, 'Old entry', ?, 'cash', 1, '2026-10-01T00:00:00Z')`);
+  const old = db.prepare(`INSERT INTO vendor_payments (bill_id, date, vendor, description, amount_paise, method, created_by, created_at)
+    VALUES (?, '2026-10-01', ?, 'Old entry', ? * 100, 'cash', 1, '2026-10-01T00:00:00Z')`);
   old.run(id, ' ramesh glass', 2000);
   old.run(id, 'Fitter', 800);
   linkVendorPayments(db);

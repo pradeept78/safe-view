@@ -180,7 +180,7 @@ test('existing bills with an order date or money become won, the rest wait', () 
   const paid = insert.run('approved', 'Paid', null).lastInsertRowid;
   const plain = insert.run('approved', 'Plain', null).lastInsertRowid;
   const draft = insert.run('draft', 'Draft', null).lastInsertRowid;
-  first.prepare("INSERT INTO payments (bill_id, date, amount, method, created_by, created_at) VALUES (?, '2026-10-02', 10, 'cash', 1, 'now')").run(paid);
+  first.prepare("INSERT INTO payments (bill_id, date, amount_paise, method, created_by, created_at) VALUES (?, '2026-10-02', 1000, 'cash', 1, 'now')").run(paid);
   first.exec('ALTER TABLE bills DROP COLUMN quote_status');
   first.close();
 

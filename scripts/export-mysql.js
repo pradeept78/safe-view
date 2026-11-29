@@ -48,7 +48,8 @@ function toMysql(db) {
 
   for (const table of tables) {
     const skip = SKIP_COLUMNS[table] || new Set();
-    const columns = db.prepare(`PRAGMA table_info(${quoteName(table)})`).all().filter((column) => !skip.has(column.name));
+    // table_xinfo also lists worked-out columns, such as amount in rupees next to amount_paise.
+    const columns = db.prepare(`PRAGMA table_xinfo(${quoteName(table)})`).all().filter((column) => column.hidden !== 1 && !skip.has(column.name));
     const keys = columns.filter((column) => column.pk).map((column) => quoteName(column.name));
     const definitions = columns.map((column) => `  ${quoteName(column.name)} ${columnType(column)}${column.pk ? ' NOT NULL' : ' NULL'}`);
     if (keys.length) definitions.push(`  PRIMARY KEY (${keys.join(', ')})`);

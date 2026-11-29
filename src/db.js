@@ -101,7 +101,8 @@ function createSchema(db) {
       id INTEGER PRIMARY KEY,
       bill_id INTEGER NOT NULL REFERENCES bills(id),
       date TEXT NOT NULL,
-      amount REAL NOT NULL,
+      amount_paise INTEGER NOT NULL,
+      amount REAL GENERATED ALWAYS AS (amount_paise / 100.0) VIRTUAL,
       method TEXT NOT NULL CHECK (method IN ('cash', 'online')),
       reference TEXT NOT NULL DEFAULT '',
       note TEXT NOT NULL DEFAULT '',
@@ -114,7 +115,8 @@ function createSchema(db) {
       date TEXT NOT NULL,
       vendor TEXT NOT NULL,
       description TEXT NOT NULL DEFAULT '',
-      amount REAL NOT NULL,
+      amount_paise INTEGER NOT NULL,
+      amount REAL GENERATED ALWAYS AS (amount_paise / 100.0) VIRTUAL,
       method TEXT NOT NULL CHECK (method IN ('cash', 'online')),
       note TEXT NOT NULL DEFAULT '',
       created_by INTEGER NOT NULL REFERENCES users(id),
@@ -126,7 +128,8 @@ function createSchema(db) {
       date TEXT NOT NULL,
       vendor TEXT NOT NULL,
       description TEXT NOT NULL DEFAULT '',
-      amount REAL NOT NULL,
+      amount_paise INTEGER NOT NULL,
+      amount REAL GENERATED ALWAYS AS (amount_paise / 100.0) VIRTUAL,
       created_by INTEGER NOT NULL REFERENCES users(id),
       created_at TEXT NOT NULL
     );
@@ -135,7 +138,8 @@ function createSchema(db) {
       date TEXT NOT NULL,
       category TEXT NOT NULL,
       description TEXT NOT NULL DEFAULT '',
-      amount REAL NOT NULL,
+      amount_paise INTEGER NOT NULL,
+      amount REAL GENERATED ALWAYS AS (amount_paise / 100.0) VIRTUAL,
       method TEXT NOT NULL CHECK (method IN ('cash', 'online')),
       note TEXT NOT NULL DEFAULT '',
       created_by INTEGER NOT NULL REFERENCES users(id),
@@ -146,7 +150,8 @@ function createSchema(db) {
       date TEXT NOT NULL,
       person TEXT NOT NULL,
       paid_for TEXT NOT NULL,
-      amount REAL NOT NULL,
+      amount_paise INTEGER NOT NULL,
+      amount REAL GENERATED ALWAYS AS (amount_paise / 100.0) VIRTUAL,
       method TEXT NOT NULL CHECK (method IN ('cash', 'online')),
       note TEXT NOT NULL DEFAULT '',
       created_by INTEGER NOT NULL REFERENCES users(id),
@@ -157,7 +162,8 @@ function createSchema(db) {
       id INTEGER PRIMARY KEY,
       category TEXT NOT NULL,
       description TEXT NOT NULL DEFAULT '',
-      amount REAL NOT NULL,
+      amount_paise INTEGER NOT NULL,
+      amount REAL GENERATED ALWAYS AS (amount_paise / 100.0) VIRTUAL,
       day INTEGER NOT NULL,
       next_month TEXT NOT NULL,
       active INTEGER NOT NULL DEFAULT 1,
@@ -170,7 +176,8 @@ function createSchema(db) {
       due_on TEXT NOT NULL,
       category TEXT NOT NULL,
       description TEXT NOT NULL DEFAULT '',
-      amount REAL NOT NULL,
+      amount_paise INTEGER NOT NULL,
+      amount REAL GENERATED ALWAYS AS (amount_paise / 100.0) VIRTUAL,
       note TEXT NOT NULL DEFAULT '',
       expense_id INTEGER REFERENCES expenses(id),
       created_by INTEGER NOT NULL REFERENCES users(id),
@@ -225,6 +232,47 @@ function createSchema(db) {
       OR id IN (SELECT bill_id FROM vendor_payments))`);
   }
   if (!hasColumn('bills', 'extras_json')) db.exec("ALTER TABLE bills ADD COLUMN extras_json TEXT NOT NULL DEFAULT '[]'");
+  moneyToPaise(db);
+}
+
+// Money used to be stored as decimal rupees (10.1), which a computer cannot hold exactly. It is now
+// stored as whole paise (1010). Reading \`amount\` still gives rupees, worked out from the paise, so
+// every report and total reads the same as before. Older databases are converted here, once.
+const MONEY_TABLES = ['payments', 'vendor_payments', 'vendor_bills', 'expenses', 'investments', 'shop_due_repeats', 'shop_dues'];
+const columnsOf = (db, table) => db.prepare(`PRAGMA table_info(${table})`).all().map((column) => column.name);
+
+function moneyToPaise(db) {
+  const old = MONEY_TABLES.filter((table) => {
+    const columns = columnsOf(db, table);
+    return columns.includes('amount') && !columns.includes('amount_paise');
+  });
+  if (!old.length) return;
+  db.pragma('foreign_keys = OFF');
+  try {
+    db.transaction(() => {
+      for (const table of old) {
+        const { sql } = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
+        const created = sql
+          .replace(/^CREATE TABLE\s+(IF NOT EXISTS\s+)?["`]?\w+["`]?/i, `CREATE TABLE ${table}_paise`)
+          .replace(/\bamount\s+REAL\s+NOT\s+NULL/i, 'amount_paise INTEGER NOT NULL, amount REAL GENERATED ALWAYS AS (amount_paise / 100.0) VIRTUAL');
+        db.exec(created);
+        const columns = columnsOf(db, table);
+        const into = columns.map((name) => (name === 'amount' ? 'amount_paise' : name)).join(', ');
+        const from = columns.map((name) => (name === 'amount' ? 'CAST(ROUND(amount * 100) AS INTEGER)' : name)).join(', ');
+        db.exec(`INSERT INTO ${table}_paise (${into}) SELECT ${from} FROM ${table}`);
+        db.exec(`DROP TABLE ${table}`);
+        db.exec(`ALTER TABLE ${table}_paise RENAME TO ${table}`);
+      }
+      const broken = db.pragma('foreign_key_check');
+      if (broken.length) throw new Error(`Money conversion left ${broken.length} broken links, so nothing was changed`);
+    })();
+  } finally {
+    db.pragma('foreign_keys = ON');
+  }
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS payments_bill ON payments(bill_id);
+    CREATE INDEX IF NOT EXISTS vendor_payments_bill ON vendor_payments(bill_id);
+  `);
 }
 
 // Every vendor payment now belongs to a project cost. Older payments join a cost from the same
@@ -235,9 +283,10 @@ function linkVendorPayments(db) {
     WHERE c.bill_id = @billId AND lower(trim(c.vendor)) = lower(trim(@vendor))
       AND c.amount - COALESCE((SELECT SUM(p.amount) FROM vendor_payments p WHERE p.vendor_bill_id = c.id), 0) >= @amount - 0.001
     ORDER BY c.date, c.id LIMIT 1`);
+  const paise = columnsOf(db, 'vendor_bills').includes('amount_paise');
   const addCost = db.prepare(`
-    INSERT INTO vendor_bills (bill_id, date, vendor, description, amount, category, created_by, created_at)
-    VALUES (@bill_id, @date, @vendor, @description, @amount, 'Other', @created_by, @created_at)`);
+    INSERT INTO vendor_bills (bill_id, date, vendor, description, ${paise ? 'amount_paise' : 'amount'}, category, created_by, created_at)
+    VALUES (@bill_id, @date, @vendor, @description, ${paise ? 'CAST(ROUND(@amount * 100) AS INTEGER)' : '@amount'}, 'Other', @created_by, @created_at)`);
   const link = db.prepare('UPDATE vendor_payments SET vendor_bill_id = ? WHERE id = ?');
   db.transaction(() => {
     for (const payment of db.prepare('SELECT * FROM vendor_payments WHERE vendor_bill_id IS NULL ORDER BY date, id').all()) {
