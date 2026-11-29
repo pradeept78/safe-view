@@ -3,6 +3,8 @@ let me = null;
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (value) => `${value < 0 ? '-' : ''}₹${Math.abs(Number(value || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+// Lists of money in and out read better without .00; paise still show when there are any.
+const rupees = (value) => money(value).replace(/\.00$/, '');
 const when = (iso) => new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 const STATUS = { draft: 'Draft', pending: 'Waiting for admin', approved: 'Approved' };
 const badge = (status) => `<span class="badge ${esc(status)}">${esc(STATUS[status] || status)}</span>`;
@@ -1645,17 +1647,17 @@ function regularCostCard(category, expenses, dues) {
 function expenseMonthsCard(spent) {
   const head = '<div class="card-head"><h2>Shop expenses by month</h2><a class="see-all" href="#/accounts">Monthly Accounts →</a></div>';
   if (!spent.months.length) return `<section class="card month-card">${head}<p class="muted" style="margin:0">No shop expenses yet.</p></section>`;
-  const cell = (amount) => (amount ? money(amount) : '–');
+  const cell = (amount) => (amount ? rupees(amount) : '–');
   return `<section class="card month-card">${head}
     <div class="scroll"><table class="month-table">
       <tr><th>Month</th>${spent.categories.map((c) => `<th class="n">${esc(c)}</th>`).join('')}<th class="n">Total</th></tr>
       ${spent.months.map((m) => `<tr${m.total ? '' : ' class="empty-month"'}><td><a href="#/accounts" data-open-month="${esc(m.month)}">${esc(monthLong(m.month))}</a></td>${spent.categories.map((c) => `<td class="n${m.byCategory[c] ? '' : ' nil'}">${cell(m.byCategory[c])}</td>`).join('')}<td class="n"><b>${cell(m.total)}</b></td></tr>`).join('')}
-      <tr class="total-row"><td>All months</td>${spent.categories.map((c) => `<td class="n">${money(spent.totals[c])}</td>`).join('')}<td class="n">${money(spent.total)}</td></tr>
+      <tr class="total-row"><td>All months</td>${spent.categories.map((c) => `<td class="n">${rupees(spent.totals[c])}</td>`).join('')}<td class="n">${rupees(spent.total)}</td></tr>
     </table></div>
-    <div class="month-list">${spent.months.map((m) => `<details${m.total ? '' : ' class="empty-month"'}><summary><span>${esc(monthLong(m.month))}</span><b>${m.total ? money(m.total) : '–'}</b></summary>
-      ${spent.categories.filter((c) => m.byCategory[c]).map((c) => `<div><span>${esc(c)}</span><span>${money(m.byCategory[c])}</span></div>`).join('') || '<p class="muted">Nothing paid this month.</p>'}
+    <div class="month-list">${spent.months.map((m) => `<details${m.total ? '' : ' class="empty-month"'}><summary><span>${esc(monthLong(m.month))}</span><b>${m.total ? rupees(m.total) : '–'}</b></summary>
+      ${spent.categories.filter((c) => m.byCategory[c]).map((c) => `<div><span>${esc(c)}</span><span>${rupees(m.byCategory[c])}</span></div>`).join('') || '<p class="muted">Nothing paid this month.</p>'}
       <a href="#/accounts" data-open-month="${esc(m.month)}">Open in Monthly Accounts →</a></details>`).join('')}
-      <div class="month-list-total"><span>All months</span><b>${money(spent.total)}</b></div></div>
+      <div class="month-list-total"><span>All months</span><b>${rupees(spent.total)}</b></div></div>
     <p class="muted" style="margin-bottom:0">Paid expenses only. Bills still to pay are listed under Money we owe. Tap a month to open it in Monthly Accounts.</p>
   </section>`;
 }
@@ -1744,8 +1746,8 @@ async function summaryPage() {
       ${monthCard}
       ${shareCard}
     </div>
-    <div class="flow-grid regular-grid">${REGULAR_COSTS.map((category) => regularCostCard(category, regular.expenses, dues)).join('')}</div>
-    ${expenseMonthsCard(spent)}`);
+    ${fold('Rent, staff and expenses by month', `<div class="flow-grid regular-grid">${REGULAR_COSTS.map((category) => regularCostCard(category, regular.expenses, dues)).join('')}</div>
+    ${expenseMonthsCard(spent)}`)}`);
   root.querySelectorAll('[data-open-month]').forEach((link) => {
     link.onclick = () => { chosenMonth = link.dataset.openMonth; };
   });
@@ -2015,7 +2017,7 @@ async function projectPage(id) {
   const panel = (name) => `data-panel="${name}" ${projectView.tab === name ? '' : 'hidden'}`;
   const finished = p.status === 'completed';
   const paymentRows = p.payments.map((x) => `
-    <tr><td>${shortDate(x.date)}</td><td>${methodBadge(x.method)}</td><td>${esc(x.reference)}</td><td>${esc(x.note)}</td><td>${esc(x.created_by_name)}</td><td class="n">${money(x.amount)}</td><td>${removeButton('payments', x.id)}</td></tr>`).join('');
+    <tr><td>${shortDate(x.date)}</td><td>${methodBadge(x.method)}</td><td>${esc(x.reference)}</td><td>${esc(x.note)}</td><td>${esc(x.created_by_name)}</td><td class="n">${rupees(x.amount)}</td><td>${removeButton('payments', x.id)}</td></tr>`).join('');
   const unpaid = p.vendorBills.filter((x) => x.due > 0);
   const costRows = p.vendorBills.map((x) => `
     <div class="cost">
@@ -2028,7 +2030,7 @@ async function projectPage(id) {
       <div class="cost-actions">${x.due > 0 ? `<button type="button" class="btn small" data-quick="pay" data-project="${p.id}" data-cost="${x.id}">Pay</button>` : '<span class="badge approved">Paid</span>'}${x.paid === 0 ? removeButton('vendor-bills', x.id) : ''}</div>
     </div>`).join('');
   const vendorRows = p.vendorPayments.map((x) => `
-    <tr><td>${shortDate(x.date)}</td><td>${esc(x.vendor)}</td><td>${esc(x.description)}</td><td>${methodBadge(x.method)}</td><td>${esc(x.created_by_name)}</td><td class="n">${money(x.amount)}</td><td>${removeButton('vendor-payments', x.id)}</td></tr>`).join('');
+    <tr><td>${shortDate(x.date)}</td><td>${esc(x.vendor)}</td><td>${esc(x.description)}</td><td>${methodBadge(x.method)}</td><td>${esc(x.created_by_name)}</td><td class="n">${rupees(x.amount)}</td><td>${removeButton('vendor-payments', x.id)}</td></tr>`).join('');
   shell('projects', `
     <div class="head">
       <div><h1>${esc(p.number)}</h1><p class="muted" style="margin:4px 0 0">${esc(p.customerName)}</p></div>
@@ -2164,10 +2166,10 @@ async function accountsPage() {
   const [a, dues] = await Promise.all([api(`/api/accounts?month=${encodeURIComponent(chosenMonth)}`), api('/api/shop-dues')]);
   const late = (due) => due.due_on < today();
   const dueRows = dues.open.map((d) => `
-    <tr><td>${shortDate(d.due_on)}${late(d) ? ' <span class="badge overdue">Overdue</span>' : ''}${d.repeat_id ? ' <span class="badge monthly">Monthly</span>' : ''}</td><td>${esc(d.category)}</td><td>${esc(d.description)}</td><td class="n">${money(d.amount)}</td>
+    <tr><td>${shortDate(d.due_on)}${late(d) ? ' <span class="badge overdue">Overdue</span>' : ''}${d.repeat_id ? ' <span class="badge monthly">Monthly</span>' : ''}</td><td>${esc(d.category)}</td><td>${esc(d.description)}</td><td class="n">${rupees(d.amount)}</td>
       <td class="due-actions"><button type="button" class="btn small" data-pay-due="${d.id}">Mark Paid</button>${removeButton('shop-dues', d.id)}</td></tr>`).join('');
   const rows = a.expenses.map((x) => `
-    <tr><td>${shortDate(x.date)}</td><td>${esc(x.category)}</td><td>${esc(x.description)}</td><td>${methodBadge(x.method)}</td><td>${esc(x.created_by_name)}</td><td class="n">${money(x.amount)}</td><td>${removeButton('expenses', x.id)}</td></tr>`).join('');
+    <tr><td>${shortDate(x.date)}</td><td>${esc(x.category)}</td><td>${esc(x.description)}</td><td>${methodBadge(x.method)}</td><td>${esc(x.created_by_name)}</td><td class="n">${rupees(x.amount)}</td><td>${removeButton('expenses', x.id)}</td></tr>`).join('');
   shell('accounts', `
     <div class="head">
       <h1>Monthly Accounts</h1>
@@ -2185,19 +2187,19 @@ async function accountsPage() {
       ${dues.open.length ? `<div class="scroll"><table class="ledger"><tr><th>Due</th><th>Category</th><th>Details</th><th class="n">Amount</th><th></th></tr>${dueRows}</table></div>
       <p class="muted" style="margin-bottom:0">Bills here are not counted as spent until you mark them paid. Then they move to shop expenses for the month you paid.</p>`
     : '<p class="muted" style="margin:0">Nothing waiting to be paid. Add rent or any other shop bill you owe, so it is not forgotten.</p>'}
-      ${dues.repeats.length ? `<div class="repeats"><h3>Every month</h3>${dues.repeats.map((r) => `<div class="repeat-row"><span><b>${esc(r.description || r.category)}</b><small>${esc(r.category)} · ${esc(money(r.amount))} due on the ${ordinal(r.day)}, next in ${esc(monthLong(r.nextMonth))}</small></span>${me.role === 'admin' ? `<button type="button" class="btn small" data-stop-repeat="${r.id}">Stop</button>` : ''}</div>`).join('')}</div>` : ''}
+      ${dues.repeats.length ? `<div class="repeats"><h3>Every month</h3>${dues.repeats.map((r) => `<div class="repeat-row"><span><b>${esc(r.description || r.category)}</b><small>${esc(r.category)} · ${esc(rupees(r.amount))} due on the ${ordinal(r.day)}, next in ${esc(monthLong(r.nextMonth))}</small></span>${me.role === 'admin' ? `<button type="button" class="btn small" data-stop-repeat="${r.id}">Stop</button>` : ''}</div>`).join('')}</div>` : ''}
     </div>
     ${fold('Money in and expenses by category', `<div class="card">
       <div class="split">
         <div class="totals plain">
           <h2>Money in</h2>
-          <div><span>Cash</span><span>${money(a.cashIn)}</span></div>
-          <div><span>Online</span><span>${money(a.onlineIn)}</span></div>
-          <div class="strong"><span>Total</span><span>${money(a.moneyIn)}</span></div>
+          <div><span>Cash</span><span>${rupees(a.cashIn)}</span></div>
+          <div><span>Online</span><span>${rupees(a.onlineIn)}</span></div>
+          <div class="strong"><span>Total</span><span>${rupees(a.moneyIn)}</span></div>
         </div>
         <div class="totals plain">
           <h2>Expenses by category</h2>
-          ${a.byCategory.map((c) => `<div><span>${esc(c.category)}</span><span>${money(c.amount)}</span></div>`).join('') || '<p class="muted">No expenses this month.</p>'}
+          ${a.byCategory.map((c) => `<div><span>${esc(c.category)}</span><span>${rupees(c.amount)}</span></div>`).join('') || '<p class="muted">No expenses this month.</p>'}
         </div>
       </div>
       <p class="muted" style="margin-bottom:0">Money in includes GST collected from customers, so left over is not the same as profit.</p>
@@ -2245,14 +2247,14 @@ async function accountsPage() {
     const due = dues.open.find((d) => String(d.id) === button.dataset.payDue);
     button.onclick = () => openFormPopup({
       title: `Pay ${due.description || due.category}`,
-      fields: `<p class="wide pay-due-amount">${esc(due.category)} · <b>${esc(money(due.amount))}</b></p>
+      fields: `<p class="wide pay-due-amount">${esc(due.category)} · <b>${esc(rupees(due.amount))}</b></p>
         <label>Paid on<input type="date" name="date" value="${today()}" required></label>${methodChoice}`,
       note: 'This adds it to shop expenses for the month you paid.',
       saveLabel: 'Mark Paid',
       onSave: async (values) => {
         await api(`/api/shop-dues/${due.id}/pay`, 'POST', values);
         await accountsPage();
-        showToast(`${money(due.amount)} added to shop expenses`);
+        showToast(`${rupees(due.amount)} added to shop expenses`);
       },
     });
   });
@@ -2313,14 +2315,13 @@ async function investmentPage() {
   const order = [...data.people, ...data.byPerson.map((p) => p.person).filter((name) => !data.people.includes(name)).sort()];
   const colour = (person) => PERSON_COLOURS[order.indexOf(person) % PERSON_COLOURS.length];
   const rows = data.entries.map((x, index) => `
-    <tr class="${extra(index, 10).trim()}"><td>${shortDate(x.date)}</td><td>${esc(x.person)}</td><td>${esc(x.paid_for)}</td><td>${methodBadge(x.method)}</td><td>${esc(x.note)}</td><td class="n">${money(x.amount)}</td><td>${removeButton('investments', x.id)}</td></tr>`).join('');
+    <tr class="${extra(index, 10).trim()}"><td>${shortDate(x.date)}</td><td>${esc(x.person)}</td><td>${esc(x.paid_for)}</td><td>${methodBadge(x.method)}</td><td>${esc(x.note)}</td><td class="n">${rupees(x.amount)}</td><td>${removeButton('investments', x.id)}</td></tr>`).join('');
   shell('investment', `
     <div class="head"><h1>Shop Investment</h1></div>
     <div id="msg"></div>
     <div class="stats">
       ${stat('Total spent on shop', wholeMoney(data.spentOnShop), 'blue', `${wholeMoney(data.total)} invested + ${wholeMoney(data.shopExpenses)} shop expenses`)}
-      ${stat('Total invested', wholeMoney(data.total))}
-      ${data.byPerson.slice(0, 3).map((p) => stat(p.person, wholeMoney(p.amount), '', `${shares.get(p.person) ?? 0}% share`)).join('')}
+      ${stat('Total invested', wholeMoney(data.total), '', data.byPerson.map((p) => `${p.person} ${shares.get(p.person) ?? 0}%`).join(' · '))}
     </div>
     <div class="charts">
       <div class="card chart">
