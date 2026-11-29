@@ -320,6 +320,26 @@ function registerAccountRoutes(app, { db, requireLogin, requireAdmin, Problem, t
     }
   });
 
+  // Shop expenses for every month since the first one, by category, so a month with nothing paid still shows.
+  app.get('/api/expense-months', requireLogin, (req, res) => {
+    const rows = db.prepare(`
+      SELECT substr(date, 1, 7) AS month, category, ROUND(SUM(amount), 2) AS amount FROM expenses
+      GROUP BY substr(date, 1, 7), category`).all();
+    const categories = [...rows.reduce((all, row) => all.set(row.category, (all.get(row.category) || 0) + row.amount), new Map())]
+      .sort((a, b) => b[1] - a[1]).map(([category]) => category);
+    const months = [];
+    if (rows.length) {
+      const last = [indiaMonth(), ...rows.map((row) => row.month)].sort().at(-1);
+      for (let month = rows.map((row) => row.month).sort()[0]; month <= last && months.length < 240; month = nextMonth(month)) months.push(month);
+    }
+    const table = months.reverse().map((month) => {
+      const byCategory = Object.fromEntries(categories.map((category) => [category, rows.find((row) => row.month === month && row.category === category)?.amount || 0]));
+      return { month, byCategory, total: round2(Object.values(byCategory).reduce((all, amount) => all + amount, 0)) };
+    });
+    const totals = Object.fromEntries(categories.map((category) => [category, round2(table.reduce((all, row) => all + row.byCategory[category], 0))]));
+    res.json({ categories, months: table, totals, total: round2(Object.values(totals).reduce((all, amount) => all + amount, 0)) });
+  });
+
   // Shop bills still to pay, such as rent. They are not counted as spent until paid.
   app.get('/api/shop-dues', requireLogin, (req, res) => {
     catchUpRepeats();

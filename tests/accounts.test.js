@@ -274,3 +274,20 @@ test('a monthly bill adds one bill each month, catching up missed months, until 
   assert.equal(body.open.filter((due) => due.description === 'One-off').length, 1);
   assert.equal(body.open.find((due) => due.id === once.body.id).repeat_id, null);
 });
+
+test('shop expenses by month list every month since the first, by category, with totals', async () => {
+  const admin = await login('admin');
+  await call(admin, 'POST', '/api/expenses', { date: '2024-01-01', category: 'Staff', description: 'Kiran', amount: 9000, method: 'cash' });
+  await call(admin, 'POST', '/api/expenses', { date: '2024-01-15', category: 'Staff', description: 'Kiran extra', amount: 500, method: 'cash' });
+  await call(admin, 'POST', '/api/expenses', { date: '2024-03-10', category: 'Rent', amount: 11000, method: 'online' });
+  const { body } = await call(admin, 'GET', '/api/expense-months');
+  const month = (name) => body.months.find((row) => row.month === name);
+  assert.equal(month('2024-01').byCategory.Staff, 9500);
+  assert.equal(month('2024-02').total, 0);
+  assert.equal(month('2024-03').byCategory.Rent, 11000);
+  assert.ok(body.months[0].month > body.months.at(-1).month);
+  assert.equal(body.months.at(-1).month, '2024-01');
+  assert.equal(body.total, body.months.reduce((all, row) => all + row.total, 0));
+  assert.equal(body.totals.Staff, body.months.reduce((all, row) => all + row.byCategory.Staff, 0));
+  assert.equal((await call(null, 'GET', '/api/expense-months')).status, 401);
+});
