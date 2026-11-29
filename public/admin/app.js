@@ -1901,6 +1901,57 @@ const methodChoice = `<fieldset class="choices pair"><legend>Paid by</legend><di
   <label><input type="radio" name="method" value="cash" checked><span>Cash</span></label>
   <label><input type="radio" name="method" value="online"><span>Online</span></label>
 </div></fieldset>`;
+// The same choice with the saved method picked, for editing an entry.
+const methodChoiceFor = (method) => methodChoice.replace(' checked', '').replace(`value="${method === 'online' ? 'online' : 'cash'}"`, `value="${method === 'online' ? 'online' : 'cash'}" checked`);
+const editButton = (kind, id) => (me.role === 'admin' ? `<button type="button" class="btn small edit-entry" data-edit-entry="${kind}" data-id="${id}" aria-label="Edit entry" title="Edit">${PENCIL}</button>` : '');
+
+// The admin corrects an entry in place instead of deleting it and adding it again.
+function openEntryEdit(kind, entry, redraw, people = []) {
+  const amount = `<label>Amount<input type="number" name="amount" min="0.01" step="0.01" inputmode="decimal" value="${esc(entry.amount)}" required></label>`;
+  const note = `<label class="wide">Note<input name="note" maxlength="300" value="${esc(entry.note || '')}"></label>`;
+  const categories = `<datalist id="editCategories">${EXPENSE_CATEGORIES.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>`;
+  const forms = {
+    investments: {
+      title: 'Edit investment',
+      fields: `<label>Who paid<select name="person">${[...new Set([entry.person, ...people])].map((name) => `<option${name === entry.person ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select></label>${amount}
+        <label class="wide">Paid for<input name="paidFor" maxlength="200" value="${esc(entry.paid_for)}" required></label>
+        <label>Date<input type="date" name="date" value="${esc(entry.date)}" required></label>${methodChoiceFor(entry.method)}${note}`,
+    },
+    expenses: {
+      title: 'Edit shop expense',
+      fields: `<label class="wide">Category<input name="category" list="editCategories" maxlength="60" value="${esc(entry.category)}" required></label>${categories}
+        <label class="wide">Details<input name="description" maxlength="200" value="${esc(entry.description || '')}"></label>${amount}
+        <label>Date<input type="date" name="date" value="${esc(entry.date)}" required></label>${methodChoiceFor(entry.method)}${note}`,
+    },
+    'shop-dues': {
+      title: 'Edit bill to pay',
+      fields: `<label class="wide">Category<input name="category" list="editCategories" maxlength="60" value="${esc(entry.category)}" required></label>${categories}
+        <label class="wide">Details<input name="description" maxlength="200" value="${esc(entry.description || '')}"></label>${amount}
+        <label>Due date<input type="date" name="dueOn" value="${esc(entry.due_on)}" required></label>${note}`,
+      note: entry.repeat_id ? 'This changes this month\'s bill only. Next month\'s bill keeps the usual amount.' : '',
+    },
+  };
+  const form = forms[kind];
+  openFormPopup({
+    title: form.title,
+    fields: form.fields,
+    note: form.note || 'The Activity log keeps what this entry was before.',
+    saveLabel: 'Save Changes',
+    onSave: async (values) => {
+      await api(`/api/${kind}/${entry.id}`, 'PUT', values);
+      await redraw();
+      showToast('Entry updated');
+    },
+  });
+}
+
+function wireEntryEdits(entries, redraw, people) {
+  root.querySelectorAll('[data-edit-entry]').forEach((button) => {
+    const entry = entries[button.dataset.editEntry]?.find((item) => String(item.id) === button.dataset.id);
+    if (entry) button.onclick = () => openEntryEdit(button.dataset.editEntry, entry, redraw, people);
+  });
+}
+
 const removeButton = (kind, id) => (me.role === 'admin' ? `<button class="btn small danger" data-delete="${kind}" data-id="${id}" aria-label="Delete entry">×</button>` : '');
 // A tile with somewhere to go becomes a button that opens the matching list.
 // Every summary tile looks the same: a coloured dot and value that say what kind of number it is.
@@ -2167,9 +2218,9 @@ async function accountsPage() {
   const late = (due) => due.due_on < today();
   const dueRows = dues.open.map((d) => `
     <tr><td>${shortDate(d.due_on)}${late(d) ? ' <span class="badge overdue">Overdue</span>' : ''}${d.repeat_id ? ' <span class="badge monthly">Monthly</span>' : ''}</td><td>${esc(d.category)}${d.description ? `<small class="phone-only">${esc(d.description)}</small>` : ''}</td><td>${esc(d.description)}</td><td class="n">${rupees(d.amount)}</td>
-      <td class="due-actions"><button type="button" class="btn small" data-pay-due="${d.id}">Mark Paid</button>${removeButton('shop-dues', d.id)}</td></tr>`).join('');
+      <td class="due-actions"><button type="button" class="btn small" data-pay-due="${d.id}">Mark Paid</button>${editButton('shop-dues', d.id)}${removeButton('shop-dues', d.id)}</td></tr>`).join('');
   const rows = a.expenses.map((x) => `
-    <tr><td>${shortDate(x.date)}</td><td>${esc(x.category)}</td><td>${esc(x.description)}</td><td>${methodBadge(x.method)}</td><td>${esc(x.created_by_name)}</td><td class="n">${rupees(x.amount)}</td><td>${removeButton('expenses', x.id)}</td></tr>`).join('');
+    <tr><td>${shortDate(x.date)}</td><td>${esc(x.category)}</td><td>${esc(x.description)}</td><td>${methodBadge(x.method)}</td><td>${esc(x.created_by_name)}</td><td class="n">${rupees(x.amount)}</td><td class="row-actions">${editButton('expenses', x.id)}${removeButton('expenses', x.id)}</td></tr>`).join('');
   shell('accounts', `
     <div class="head">
       <h1>Monthly Accounts</h1>
@@ -2214,6 +2265,7 @@ async function accountsPage() {
     accountsPage();
   };
   wireMoneyPage(accountsPage);
+  wireEntryEdits({ expenses: a.expenses, 'shop-dues': dues.open }, accountsPage);
   document.getElementById('addDue').onclick = () => openFormPopup({
     title: 'Add a bill to pay',
     fields: `<label class="wide">Category<input name="category" list="dueCategories" maxlength="60" value="Rent" required></label>
@@ -2315,13 +2367,14 @@ async function investmentPage() {
   const order = [...data.people, ...data.byPerson.map((p) => p.person).filter((name) => !data.people.includes(name)).sort()];
   const colour = (person) => PERSON_COLOURS[order.indexOf(person) % PERSON_COLOURS.length];
   const rows = data.entries.map((x, index) => `
-    <tr class="${extra(index, 10).trim()}"><td>${shortDate(x.date)}</td><td>${esc(x.person)}</td><td>${esc(x.paid_for)}</td><td>${methodBadge(x.method)}</td><td>${esc(x.note)}</td><td class="n">${rupees(x.amount)}</td><td>${removeButton('investments', x.id)}</td></tr>`).join('');
+    <tr class="${extra(index, 10).trim()}"><td>${shortDate(x.date)}</td><td>${esc(x.person)}</td><td>${esc(x.paid_for)}</td><td>${methodBadge(x.method)}</td><td>${esc(x.note)}</td><td class="n">${rupees(x.amount)}</td><td class="row-actions">${editButton('investments', x.id)}${removeButton('investments', x.id)}</td></tr>`).join('');
   shell('investment', `
     <div class="head"><h1>Shop Investment</h1></div>
     <div id="msg"></div>
     <div class="stats">
       ${stat('Total spent on shop', wholeMoney(data.spentOnShop), 'blue', `${wholeMoney(data.total)} invested + ${wholeMoney(data.shopExpenses)} shop expenses`)}
-      ${stat('Total invested', wholeMoney(data.total), '', data.byPerson.map((p) => `${p.person} ${shares.get(p.person) ?? 0}%`).join(' · '))}
+      ${stat('Total invested', wholeMoney(data.total), '', `${data.byPerson.length} ${data.byPerson.length === 1 ? 'person' : 'people'} · ${data.entries.length} entries`)}
+      ${data.byPerson.slice(0, 2).map((p) => stat(p.person, wholeMoney(p.amount), '', `${shares.get(p.person) ?? 0}% of the investment`)).join('')}
     </div>
     <div class="charts">
       <div class="card chart">
@@ -2344,6 +2397,7 @@ async function investmentPage() {
       ${data.entries.length ? `<div class="more-box"><div class="scroll"><table class="ledger"><tr><th>Date</th><th>Who paid</th><th>Paid for</th><th>Paid by</th><th>Note</th><th class="n">Amount</th><th></th></tr>${rows}</table></div>${moreButton(data.entries.length, 10, 'entries')}</div>` : ''}
     </div>`);
   wireMoneyPage(investmentPage);
+  wireEntryEdits({ investments: data.entries }, investmentPage, data.people);
   document.getElementById('pasteMany').onclick = () => {
     let parsed = [];
     openFormPopup({
