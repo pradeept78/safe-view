@@ -1597,6 +1597,33 @@ function flowCard({ title, total, tone = '', segments = [], rows, foot, action =
   </section>`;
 }
 
+// Costs that come every month get a card each: what was paid, and what is still to pay.
+const REGULAR_COSTS = ['Rent', 'Staff'];
+
+function regularCostCard(category, expenses, dues) {
+  const same = (name) => name.toLowerCase() === category.toLowerCase();
+  const paid = expenses.filter((e) => same(e.category));
+  const owed = dues.open.filter((d) => same(d.category));
+  const paidTotal = paid.reduce((all, e) => all + e.amount, 0);
+  const owedTotal = owed.reduce((all, d) => all + d.amount, 0);
+  const repeats = dues.repeats.filter((r) => same(r.category));
+  return flowCard({
+    title: category === 'Staff' ? 'Staff payments' : category,
+    total: `${wholeMoney(paidTotal)} paid`,
+    segments: [{ label: 'Paid', value: paidTotal, colour: 'var(--split-left)' }, { label: 'Still to pay', value: owedTotal, colour: 'var(--split-installation)' }],
+    rows: [
+      ...owed.map((d) => ({ label: d.description || d.category, sub: `${d.due_on < today() ? 'Overdue' : 'Due'} ${shortDate(d.due_on)}`, value: wholeMoney(d.amount), tone: 'loss', href: '#/accounts', colour: 'var(--split-installation)' })),
+      ...paid.map((e) => ({ label: e.description || e.category, sub: `Paid ${shortDate(e.date)} · ${e.method === 'online' ? 'Online' : 'Cash'}${e.note ? ` · ${e.note}` : ''}`, value: wholeMoney(e.amount), colour: 'var(--split-left)' })),
+    ],
+    foot: {
+      label: owedTotal > 0 ? 'Still to pay' : 'Nothing owed',
+      sub: repeats.length ? repeats.map((r) => `${r.description || r.category}: ${wholeMoney(r.amount)} every month on the ${ordinal(r.day)}`).join(' · ') : 'Not set to repeat',
+      value: wholeMoney(owedTotal),
+      tone: owedTotal > 0 ? 'loss' : 'gain',
+    },
+  });
+}
+
 // Shop expenses month by month, one column per category, newest month first.
 function expenseMonthsCard(spent) {
   const head = '<div class="card-head"><h2>Shop expenses by month</h2><a class="see-all" href="#/accounts">Monthly Accounts →</a></div>';
@@ -1615,8 +1642,9 @@ function expenseMonthsCard(spent) {
 // Everything that matters on one page: where the shop stands, what is owed either way, this month, and each partner's share.
 async function summaryPage() {
   const month = today().slice(0, 7);
-  const [o, inv, dues, now, { shares }, spent] = await Promise.all([
+  const [o, inv, dues, now, { shares }, spent, regular] = await Promise.all([
     api('/api/overview'), api('/api/investments'), api('/api/shop-dues'), api(`/api/accounts?month=${month}`), api('/api/profit-shares'), api('/api/expense-months'),
+    api(`/api/expenses?categories=${encodeURIComponent(REGULAR_COSTS.join(','))}`),
   ]);
   const tone = (value) => (value < 0 ? 'loss' : value > 0 ? 'gain' : '');
   const plus = (value) => `${value > 0 ? '+' : ''}${wholeMoney(value)}`;
@@ -1708,6 +1736,7 @@ async function summaryPage() {
       ${shareCard}
       ${investCard}
     </div>
+    <div class="flow-grid regular-grid">${REGULAR_COSTS.map((category) => regularCostCard(category, regular.expenses, dues)).join('')}</div>
     ${expenseMonthsCard(spent)}`);
   root.querySelectorAll('[data-open-month]').forEach((link) => {
     link.onclick = () => { chosenMonth = link.dataset.openMonth; };
