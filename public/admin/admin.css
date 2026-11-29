@@ -1130,3 +1130,10 @@ a.flow-row:hover{background:color-mix(in srgb,var(--ink) 5%,transparent)}
   .scroll table.ledger .btn.small.edit-entry{width:44px;height:44px}
   .dues-table .due-actions .btn.small{min-height:44px}
 }
+
+/* Where the money came from */
+.money-grid{margin-bottom:14px;align-items:start}
+.money-grid>div>.flow-card{height:auto}
+.money-grid .notices-card{margin:0}
+@media (min-width:761px){.money-grid{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}}
+@media (min-width:1500px){.money-grid{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}}

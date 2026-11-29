@@ -1649,7 +1649,7 @@ async function homePage() {
       <a class="see-all" href="#paybackCard" data-go="scroll:paybackCard">See the Profit vs invested graph →</a>
     </div>
     <div class="stats hero-strip">
-      ${stat('Cash from projects', wholeMoney(cash), cash < 0 ? 'red' : 'blue', cash < 0 ? `${wholeMoney(-cash)} more paid out than collected` : `${wholeMoney(o.received)} in, ${wholeMoney(o.vendorPaid + o.expenses)} out`, 'page:accounts')}
+      ${stat('Cash from projects', wholeMoney(cash), cash < 0 ? 'red' : 'blue', cash < 0 ? `${wholeMoney(-cash)} more paid out than collected` : `${wholeMoney(o.received)} in, ${wholeMoney(o.vendorPaid + o.expenses)} out`, 'scroll:moneyFlow')}
       ${stat('Confirmed profit', wholeMoney(o.confirmedProfit), o.confirmedProfit < 0 ? 'red' : 'green', `${o.completed} completed · ${wholeMoney(o.expectedProfit)} expected`, 'projects:completed')}
       ${stat('We owe', wholeMoney(weOwe), weOwe > 0 ? 'red' : 'green', `${wholeMoney(o.vendorDue)} vendors · ${wholeMoney(dues.total)} shop bills`, 'scroll:oweCard')}
       ${stat('Owed to us', wholeMoney(o.toCollect), o.toCollect > 0 ? 'amber' : 'green', `${wholeMoney(o.received)} received`, 'projects:collect')}
@@ -1701,12 +1701,38 @@ async function homePage() {
       : { label: 'No split set yet', sub: me.role === 'admin' ? 'Use Edit to enter each partner\'s percent' : 'Ask the admin to set it', value: '' },
   });
 
+  // Where the money came from: order money in, what it paid for, and what partners paid straight from their pocket.
+  const afterVendors = o.received - o.vendorPaid;
+  const setAside = Math.max(0, Math.min(cash, o.vendorDue));
+  const flowCardHtml = flowCard({
+    title: 'Where the money came from',
+    total: `${wholeMoney(o.received + o.investment)} in all`,
+    segments: [
+      { label: 'Paid to vendors', value: o.vendorPaid, colour: 'var(--split-installation)' },
+      { label: 'Shop expenses', value: o.expenses, colour: 'var(--split-shop)' },
+      { label: 'Left from orders', value: Math.max(cash, 0), colour: 'var(--split-left)' },
+      { label: 'Partners paid directly', value: o.investment, colour: 'var(--split-glass)' },
+    ],
+    rows: [
+      { label: 'Money in from orders', sub: 'Customer payments, with GST', value: wholeMoney(o.received), tone: 'gain', href: '#/projects' },
+      { label: 'Paid to vendors', sub: 'Project costs paid so far', value: wholeMoney(-o.vendorPaid), href: '#/projects', colour: 'var(--split-installation)' },
+      { label: 'Left after vendors', sub: o.vendorDue > 0 ? `Includes ${wholeMoney(o.vendorDue)} still owed to vendors` : 'Nothing owed to vendors', value: wholeMoney(afterVendors) },
+      { label: 'Shop expenses paid', sub: 'Rent, staff, setup items and other costs', value: wholeMoney(-o.expenses), href: '#/accounts', colour: 'var(--split-shop)' },
+      { label: 'Partners paid directly', sub: 'Setup bills paid from their own pocket. This money did not pass through the shop.', value: wholeMoney(o.investment), href: '#/investment', colour: 'var(--split-glass)' },
+    ],
+    foot: cash < 0
+      ? { label: `Short by ${wholeMoney(-cash)}`, sub: `More was spent than came in from orders. If a partner paid it, add it to Investment so the books balance.${o.vendorDue > 0 ? ` Nothing is set aside for the ${wholeMoney(o.vendorDue)} owed to vendors.` : ''}`, value: wholeMoney(cash), tone: 'loss' }
+      : { label: 'Cash from orders left', sub: o.vendorDue > 0 ? `${wholeMoney(setAside)} of the ${wholeMoney(o.vendorDue)} owed to vendors is covered${setAside < o.vendorDue ? `, ${wholeMoney(o.vendorDue - setAside)} is not` : ''}.` : 'Nothing is owed to vendors.', value: wholeMoney(cash), tone: setAside < o.vendorDue ? 'loss' : 'gain' },
+  });
   const tableRows = months.map((m) => `<tr><td>${esc(monthLong(m.month))}</td><td class="n">${money(m.sales)}</td><td class="n">${money(m.confirmedProfit)}</td><td class="n">${money(m.expenses)}</td><td class="n">${money(m.net)}</td><td class="n">${money(m.investedSoFar)}</td><td class="n">${money(m.profitSoFar)}</td></tr>`).join('');
   shell('overview', `
     <div class="head"><h1>Home</h1></div>
     <div id="msg"></div>
     ${hero}
-    ${insights.notices.length ? `<div class="card notices-card"><div class="card-head"><h2>Things worth noticing</h2><a class="see-all" href="#/insights">See all insights →</a></div>${noticeList(insights.notices.slice(0, 3))}</div>` : ''}
+    <div class="flow-grid money-grid">
+      <div id="moneyFlow">${flowCardHtml}</div>
+      ${insights.notices.length ? `<div class="card notices-card"><div class="card-head"><h2>Things worth noticing</h2><a class="see-all" href="#/insights">See all insights →</a></div>${noticeList(insights.notices.slice(0, 3))}</div>` : ''}
+    </div>
     <div class="flow-grid three">
       <div id="oweCard">${oweCard}</div>
       ${monthCard}
