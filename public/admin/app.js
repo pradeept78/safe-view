@@ -1580,7 +1580,6 @@ async function overviewPage() {
 }
 
 // ----- Summary -----
-// Everything that matters on one page: money in, profit, what is owed either way, and each partner's share.
 // A card in the style of the FinFlow dashboard: total in the head, a thin bar of what makes it up,
 // rows that open their page, and a tinted last line with the answer.
 function flowCard({ title, total, tone = '', segments = [], rows, foot, action = '' }) {
@@ -1598,11 +1597,26 @@ function flowCard({ title, total, tone = '', segments = [], rows, foot, action =
   </section>`;
 }
 
+// Shop expenses month by month, one column per category, newest month first.
+function expenseMonthsCard(spent) {
+  const head = '<div class="card-head"><h2>Shop expenses by month</h2><a class="see-all" href="#/accounts">Monthly Accounts →</a></div>';
+  if (!spent.months.length) return `<section class="card month-card">${head}<p class="muted" style="margin:0">No shop expenses yet.</p></section>`;
+  const cell = (amount) => (amount ? money(amount) : '–');
+  return `<section class="card month-card">${head}
+    <div class="scroll"><table class="month-table">
+      <tr><th>Month</th>${spent.categories.map((c) => `<th class="n">${esc(c)}</th>`).join('')}<th class="n">Total</th></tr>
+      ${spent.months.map((m) => `<tr${m.total ? '' : ' class="empty-month"'}><td><a href="#/accounts" data-open-month="${esc(m.month)}">${esc(monthLong(m.month))}</a></td>${spent.categories.map((c) => `<td class="n${m.byCategory[c] ? '' : ' nil'}">${cell(m.byCategory[c])}</td>`).join('')}<td class="n"><b>${cell(m.total)}</b></td></tr>`).join('')}
+      <tr class="total-row"><td>All months</td>${spent.categories.map((c) => `<td class="n">${money(spent.totals[c])}</td>`).join('')}<td class="n">${money(spent.total)}</td></tr>
+    </table></div>
+    <p class="muted" style="margin-bottom:0">Paid expenses only. Bills still to pay are listed under Money we owe. Tap a month to open it in Monthly Accounts.</p>
+  </section>`;
+}
+
 // Everything that matters on one page: where the shop stands, what is owed either way, this month, and each partner's share.
 async function summaryPage() {
   const month = today().slice(0, 7);
-  const [o, inv, dues, now, { shares }] = await Promise.all([
-    api('/api/overview'), api('/api/investments'), api('/api/shop-dues'), api(`/api/accounts?month=${month}`), api('/api/profit-shares'),
+  const [o, inv, dues, now, { shares }, spent] = await Promise.all([
+    api('/api/overview'), api('/api/investments'), api('/api/shop-dues'), api(`/api/accounts?month=${month}`), api('/api/profit-shares'), api('/api/expense-months'),
   ]);
   const tone = (value) => (value < 0 ? 'loss' : value > 0 ? 'gain' : '');
   const plus = (value) => `${value > 0 ? '+' : ''}${wholeMoney(value)}`;
@@ -1693,7 +1707,11 @@ async function summaryPage() {
       ${monthCard}
       ${shareCard}
       ${investCard}
-    </div>`);
+    </div>
+    ${expenseMonthsCard(spent)}`);
+  root.querySelectorAll('[data-open-month]').forEach((link) => {
+    link.onclick = () => { chosenMonth = link.dataset.openMonth; };
+  });
   const edit = document.getElementById('editShares');
   if (!edit) return;
   edit.onclick = () => {

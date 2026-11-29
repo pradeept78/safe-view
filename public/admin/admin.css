@@ -1028,3 +1028,11 @@ a.flow-row:hover{background:color-mix(in srgb,var(--ink) 5%,transparent)}
 .check-row{display:flex !important;align-items:flex-start;gap:10px;cursor:pointer}
 .check-row input{width:18px;height:18px;margin-top:2px;flex:0 0 auto}
 .check-row b{display:block;font-size:13.5px}.check-row small{display:block;font-size:12px;color:var(--muted);font-weight:400}
+
+/* Shop expenses by month */
+.month-card{margin-top:14px}
+.month-table td a{color:var(--blue-fg);font-weight:600;text-decoration:none}
+.month-table td a:hover{text-decoration:underline}
+.month-table .total-row td{font-weight:800}
+@media (min-width:641px){.month-table .total-row td{border-top:2px solid var(--line)}}
+.month-table tr.empty-month td,.month-table td.nil{color:var(--muted)}
