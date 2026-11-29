@@ -2354,6 +2354,10 @@ function parsePastedLines(textValue, defaultDate) {
     });
 }
 
+// Names are stored as typed ("venky"); on screen they start with a capital.
+const nameOf = (name) => String(name || '').charAt(0).toUpperCase() + String(name || '').slice(1);
+const investView = { person: '', q: '', all: false };
+
 async function investmentPage() {
   const data = await api('/api/investments');
   // Whole percentages that always add up to 100: the largest leftovers get the spare points.
@@ -2366,38 +2370,97 @@ async function investmentPage() {
   }
   const order = [...data.people, ...data.byPerson.map((p) => p.person).filter((name) => !data.people.includes(name)).sort()];
   const colour = (person) => PERSON_COLOURS[order.indexOf(person) % PERSON_COLOURS.length];
-  const rows = data.entries.map((x, index) => `
-    <tr class="${extra(index, 10).trim()}"><td>${shortDate(x.date)}</td><td>${esc(x.person)}</td><td>${esc(x.paid_for)}</td><td>${methodBadge(x.method)}</td><td>${esc(x.note)}</td><td class="n">${rupees(x.amount)}</td><td class="row-actions">${editButton('investments', x.id)}${removeButton('investments', x.id)}</td></tr>`).join('');
+  const ofPerson = (person) => data.entries.filter((e) => e.person === person);
+  const latest = data.entries[0];
+  const biggest = data.byPurpose[0];
+  if (investView.person && !data.byPerson.some((p) => p.person === investView.person)) investView.person = '';
+
+  const hero = `<section class="card summary-hero invest-hero">
+    <div class="hero-main">
+      <small>Total spent on shop</small>
+      <b class="hero-number blue">${esc(wholeMoney(data.spentOnShop))}</b>
+      <p class="hero-sub">${esc(wholeMoney(data.total))} put in by partners + ${esc(wholeMoney(data.shopExpenses))} paid from project money</p>
+      ${data.spentOnShop > 0 ? `<div class="hero-progress"><div class="flow-bar hero-split" role="img" aria-label="Partners ${esc(wholeMoney(data.total))}, project money ${esc(wholeMoney(data.shopExpenses))}"><i style="flex-grow:${data.total};background:var(--split-glass)"></i><i style="flex-grow:${data.shopExpenses};background:var(--split-shop)"></i></div>
+        <span class="split-key"><i style="background:var(--split-glass)"></i>Partners ${Math.round((data.total / data.spentOnShop) * 100)}% <i style="background:var(--split-shop)"></i>Project money ${100 - Math.round((data.total / data.spentOnShop) * 100)}%</span></div>` : ''}
+    </div>
+    <div class="stats hero-strip">
+      ${stat('Put in by partners', wholeMoney(data.total), 'blue', `${data.byPerson.length} ${data.byPerson.length === 1 ? 'person' : 'people'}`, 'scroll:whoPaid')}
+      ${stat('Paid from project money', wholeMoney(data.shopExpenses), 'amber', 'Shop expenses', 'page:accounts')}
+      ${stat('Entries', String(data.entries.length), '', latest ? `Latest ${shortDate(latest.date)}` : 'None yet', 'scroll:entries')}
+      ${stat('Biggest item', biggest ? wholeMoney(biggest.amount) : '₹0', '', biggest ? biggest.paidFor : 'None yet', 'scroll:paidFor')}
+    </div>
+  </section>`;
+
+  const whoCard = flowCard({
+    title: 'Who put money in',
+    total: wholeMoney(data.total),
+    tone: 'blue',
+    segments: data.byPerson.map((p) => ({ label: nameOf(p.person), value: p.amount, colour: colour(p.person) })),
+    rows: data.byPerson.map((p) => {
+      const list = ofPerson(p.person);
+      return { label: `${nameOf(p.person)} · ${shares.get(p.person) ?? 0}%`, sub: `${list.length} ${list.length === 1 ? 'entry' : 'entries'}${list[0] ? ` · latest ${shortDate(list[0].date)}` : ''}`, value: wholeMoney(p.amount), colour: colour(p.person) };
+    }),
+    foot: { label: 'Share of the investment', sub: 'Based on the money each person put in. Your partnership agreement decides how profit is shared.', value: '' },
+  });
+
+  const top = data.byPurpose.slice(0, 5);
+  const restAmount = data.byPurpose.slice(5).reduce((sum, p) => sum + p.amount, 0);
+  const forColours = ['var(--split-glass)', 'var(--split-installation)', 'var(--split-transport)', 'var(--split-other)', 'var(--split-shop)'];
+  const forCard = flowCard({
+    title: 'What it paid for',
+    total: `${data.byPurpose.length} items`,
+    segments: [...top.map((p, index) => ({ label: p.paidFor, value: p.amount, colour: forColours[index] })), { label: 'Everything else', value: restAmount, colour: 'var(--track-strong, var(--muted))' }],
+    rows: data.byPurpose.map((p, index) => ({ label: p.paidFor, sub: `${data.total > 0 ? Math.round((p.amount / data.total) * 100) : 0}% of the investment`, value: wholeMoney(p.amount), colour: forColours[index] || '' })),
+    limit: 5,
+    foot: { label: 'Total invested', value: wholeMoney(data.total) },
+  });
+
   shell('investment', `
     <div class="head"><h1>Shop Investment</h1></div>
     <div id="msg"></div>
-    <div class="stats">
-      ${stat('Total spent on shop', wholeMoney(data.spentOnShop), 'blue', `${wholeMoney(data.total)} invested + ${wholeMoney(data.shopExpenses)} shop expenses`)}
-      ${stat('Total invested', wholeMoney(data.total), '', `${data.byPerson.length} ${data.byPerson.length === 1 ? 'person' : 'people'} · ${data.entries.length} entries`)}
-      ${data.byPerson.slice(0, 2).map((p) => stat(p.person, wholeMoney(p.amount), '', `${shares.get(p.person) ?? 0}% of the investment`)).join('')}
+    ${data.entries.length ? hero : ''}
+    <div class="flow-grid invest-grid">
+      <div id="whoPaid">${whoCard}</div>
+      <div id="paidFor">${forCard}</div>
     </div>
-    <div class="charts">
-      <div class="card chart">
-        <div class="chart-head"><h2>Share of investment</h2></div>
-        ${data.total > 0 ? `<div class="split-bar" role="img" aria-label="Share of investment, listed below">${data.byPerson.map((p) => `<i title="${esc(p.person)} ${shares.get(p.person)}%" style="flex-grow:${p.amount / data.total};background:${colour(p.person)}"></i>`).join('')}</div>
-        <div class="split-list">${data.byPerson.map((p) => `<div><i style="background:${colour(p.person)}"></i><span>${esc(p.person)}</span><b>${esc(wholeMoney(p.amount))}</b><small>${shares.get(p.person)}%</small></div>`).join('')}</div>
-        <p class="muted split-help">Based on the money each person put in. Your partnership agreement decides how profit is shared.</p>`
-    : '<p class="muted chart-empty">Nothing added yet.</p>'}
-      </div>
-      <div class="card more-box">
-        <h2>Paid for</h2>
-        <div class="totals plain">
-          ${data.byPurpose.map((p, index) => `<div class="${extra(index, 5).trim()}"><span>${esc(p.paidFor)}</span><span>${wholeMoney(p.amount)}</span></div>`).join('') || '<p class="muted">Nothing added yet.</p>'}
-        </div>
-        ${moreButton(data.byPurpose.length, 5, 'items')}
-      </div>
-    </div>
-    <div class="card">
+    <div class="card entries-card" id="entries">
       <div class="card-head"><h2>Investment entries</h2><div class="card-actions"><button type="button" class="btn" id="pasteMany">Paste many</button><button type="button" class="btn main" data-quick="investment">+ Add Investment</button></div></div>
-      ${data.entries.length ? `<div class="more-box"><div class="scroll"><table class="ledger"><tr><th>Date</th><th>Who paid</th><th>Paid for</th><th>Paid by</th><th>Note</th><th class="n">Amount</th><th></th></tr>${rows}</table></div>${moreButton(data.entries.length, 10, 'entries')}</div>` : ''}
+      ${data.entries.length ? `<div class="entry-tools">
+        <div class="chips" role="group" aria-label="Show entries for">${[['', 'All'], ...data.byPerson.map((p) => [p.person, nameOf(p.person)])].map(([value, label]) => `<button type="button" aria-pressed="${investView.person === value}" data-person="${esc(value)}">${esc(label)}</button>`).join('')}</div>
+        <input type="search" id="entrySearch" placeholder="Search what it paid for or a note" value="${esc(investView.q)}" aria-label="Search entries">
+      </div>
+      <div id="entryList"></div>` : '<p class="muted" style="margin:0">Nothing added yet. Use + Add Investment, or Paste many for a page of the diary.</p>'}
     </div>`);
-  wireMoneyPage(investmentPage);
-  wireEntryEdits({ investments: data.entries }, investmentPage, data.people);
+
+  const drawEntries = () => {
+    const box = document.getElementById('entryList');
+    if (!box) return;
+    const q = investView.q.trim().toLowerCase();
+    const list = data.entries.filter((x) => (!investView.person || x.person === investView.person)
+      && (!q || `${x.paid_for} ${x.note} ${x.person}`.toLowerCase().includes(q)));
+    const shown = investView.all ? list : list.slice(0, 10);
+    const sum = list.reduce((all, x) => all + x.amount, 0);
+    box.innerHTML = list.length ? `<p class="entry-count">${list.length} ${list.length === 1 ? 'entry' : 'entries'} · ${esc(rupees(sum))}</p>
+      <div class="scroll"><table class="ledger"><tr><th>Date</th><th>Who paid</th><th>Paid for</th><th>Paid by</th><th>Note</th><th class="n">Amount</th><th></th></tr>
+      ${shown.map((x) => `<tr><td>${shortDate(x.date)}</td><td>${esc(nameOf(x.person))}</td><td>${esc(x.paid_for)}</td><td>${methodBadge(x.method)}</td><td>${esc(x.note)}</td><td class="n">${rupees(x.amount)}</td><td class="row-actions">${editButton('investments', x.id)}${removeButton('investments', x.id)}</td></tr>`).join('')}</table></div>
+      ${list.length > 10 ? `<button type="button" class="more-toggle" id="entriesMore">${investView.all ? 'Show less' : `Show all ${list.length} entries`}</button>` : ''}`
+      : '<p class="muted">No entries match. Try another name or word.</p>';
+    const more = document.getElementById('entriesMore');
+    if (more) more.onclick = () => { investView.all = !investView.all; drawEntries(); };
+    wireMoneyPage(investmentPage);
+    wireEntryEdits({ investments: data.entries }, investmentPage, data.people);
+  };
+  root.querySelectorAll('[data-person]').forEach((chip) => {
+    chip.onclick = () => {
+      investView.person = chip.dataset.person;
+      investView.all = false;
+      root.querySelectorAll('[data-person]').forEach((other) => other.setAttribute('aria-pressed', String(other === chip)));
+      drawEntries();
+    };
+  });
+  const search = document.getElementById('entrySearch');
+  if (search) search.oninput = () => { investView.q = search.value; investView.all = false; drawEntries(); };
+  drawEntries();
   document.getElementById('pasteMany').onclick = () => {
     let parsed = [];
     openFormPopup({
