@@ -267,6 +267,54 @@ function registerAccountRoutes(app, { db, requireLogin, requireAdmin, Problem, t
     res.status(201).json({ added: rows.length, total });
   });
 
+  // Shop bills still to pay, such as rent. They are not counted as spent until paid.
+  app.get('/api/shop-dues', requireLogin, (req, res) => {
+    const open = db.prepare(`
+      SELECT d.*, u.name AS created_by_name FROM shop_dues d JOIN users u ON u.id = d.created_by
+      WHERE d.expense_id IS NULL ORDER BY d.due_on, d.id`).all();
+    res.json({ open, total: sum(open) });
+  });
+
+  app.post('/api/shop-dues', requireLogin, (req, res) => {
+    const category = text(req.body.category, 60);
+    if (!category) throw new Problem(400, 'Choose or type a category');
+    const amount = round2(Number(req.body.amount));
+    if (!Number.isFinite(amount) || amount <= 0) throw new Problem(400, 'Enter an amount more than zero');
+    const { lastInsertRowid } = db.prepare(`
+      INSERT INTO shop_dues (due_on, category, description, amount, note, created_by, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(readDate(req.body.dueOn), category, text(req.body.description, 200), amount, text(req.body.note, 300), req.user.id, now());
+    res.locals.activityDetail = `${category} ₹${amount} due ${req.body.dueOn}`;
+    res.status(201).json({ id: lastInsertRowid });
+  });
+
+  // Paying a bill records it as a shop expense on the day it was paid, in one step.
+  app.post('/api/shop-dues/:id/pay', requireLogin, (req, res) => {
+    const due = db.prepare('SELECT * FROM shop_dues WHERE id = ?').get(Number(req.params.id));
+    if (!due) throw new Problem(404, 'Bill not found');
+    if (due.expense_id) throw new Problem(409, 'This bill is already paid');
+    const payment = readMoney({ ...req.body, amount: due.amount });
+    const expenseId = db.transaction(() => {
+      const { lastInsertRowid } = db.prepare(`
+        INSERT INTO expenses (date, category, description, amount, method, note, created_by, created_at)
+        VALUES (@date, @category, @description, @amount, @method, @note, @createdBy, @time)
+      `).run({ ...payment, category: due.category, description: due.description, note: due.note, createdBy: req.user.id, time: now() });
+      db.prepare('UPDATE shop_dues SET expense_id = ? WHERE id = ?').run(lastInsertRowid, due.id);
+      return lastInsertRowid;
+    })();
+    res.locals.activityDetail = `${due.category} ₹${due.amount} on ${payment.date}`;
+    res.status(201).json({ expenseId });
+  });
+
+  app.delete('/api/shop-dues/:id', requireLogin, requireAdmin, (req, res) => {
+    const due = db.prepare('SELECT * FROM shop_dues WHERE id = ?').get(Number(req.params.id));
+    if (!due) throw new Problem(404, 'Bill not found');
+    if (due.expense_id) throw new Problem(409, 'This bill is paid. Delete its shop expense instead.');
+    db.prepare('DELETE FROM shop_dues WHERE id = ?').run(due.id);
+    res.locals.activityDetail = `${due.category} ₹${due.amount} due ${due.due_on}`;
+    res.json({ ok: true });
+  });
+
   // Mistakes are removed by the admin only, so a partner cannot quietly change the books.
   for (const [path, table] of [['payments', 'payments'], ['vendor-payments', 'vendor_payments'], ['vendor-bills', 'vendor_bills'], ['expenses', 'expenses'], ['investments', 'investments']]) {
     app.delete(`/api/${path}/:id`, requireLogin, requireAdmin, (req, res) => {
@@ -275,7 +323,11 @@ function registerAccountRoutes(app, { db, requireLogin, requireAdmin, Problem, t
       if (table === 'vendor_bills' && db.prepare('SELECT 1 FROM vendor_payments WHERE vendor_bill_id = ?').get(entry.id)) {
         throw new Problem(409, 'Delete the payments for this cost first');
       }
-      db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(entry.id);
+      db.transaction(() => {
+        // A paid shop bill goes back to the list of bills to pay when its expense is deleted.
+        if (table === 'expenses') db.prepare('UPDATE shop_dues SET expense_id = NULL WHERE expense_id = ?').run(entry.id);
+        db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(entry.id);
+      })();
       res.locals.activityDetail = `₹${entry.amount} on ${entry.date}`;
       res.json({ ok: true });
     });

@@ -181,3 +181,36 @@ test('many investment entries save together, or not at all', async () => {
   assert.equal((await call(admin, 'POST', '/api/investments/bulk', { entries: [] })).status, 400);
   assert.equal((await call(null, 'POST', '/api/investments/bulk', { entries: good })).status, 401);
 });
+
+test('a shop bill to pay becomes a shop expense once paid, and comes back if that expense is deleted', async () => {
+  const admin = await login('admin');
+  const partner = await login('partner2');
+  const before = (await call(admin, 'GET', '/api/accounts?month=2026-12')).body.expensesTotal;
+  assert.equal((await call(admin, 'POST', '/api/shop-dues', { dueOn: '2026-10-05', category: '', amount: 11000 })).status, 400);
+  assert.equal((await call(admin, 'POST', '/api/shop-dues', { dueOn: 'soon', category: 'Rent', amount: 11000 })).status, 400);
+  const oct = await call(partner, 'POST', '/api/shop-dues', { dueOn: '2026-10-05', category: 'Rent', description: 'October rent', amount: 11000 });
+  assert.equal(oct.status, 201);
+  await call(admin, 'POST', '/api/shop-dues', { dueOn: '2026-11-05', category: 'Rent', description: 'November rent', amount: 11000 });
+  let dues = (await call(admin, 'GET', '/api/shop-dues')).body;
+  assert.equal(dues.total, 22000);
+  assert.deepEqual(dues.open.map((due) => due.description), ['October rent', 'November rent']);
+
+  assert.equal((await call(partner, 'POST', `/api/shop-dues/${oct.body.id}/pay`, { date: '2026-12-02', method: 'cheque' })).status, 400);
+  const paid = await call(partner, 'POST', `/api/shop-dues/${oct.body.id}/pay`, { date: '2026-12-02', method: 'cash' });
+  assert.equal(paid.status, 201);
+  assert.equal((await call(partner, 'POST', `/api/shop-dues/${oct.body.id}/pay`, { date: '2026-12-02', method: 'cash' })).status, 409);
+  dues = (await call(admin, 'GET', '/api/shop-dues')).body;
+  assert.equal(dues.total, 11000);
+  const month = (await call(admin, 'GET', '/api/accounts?month=2026-12')).body;
+  assert.equal(month.expensesTotal, before + 11000);
+  assert.ok(month.expenses.some((expense) => expense.description === 'October rent' && expense.category === 'Rent'));
+
+  assert.equal((await call(admin, 'DELETE', `/api/shop-dues/${oct.body.id}`)).status, 409);
+  assert.equal((await call(admin, 'DELETE', `/api/expenses/${paid.body.expenseId}`)).status, 200);
+  assert.equal((await call(admin, 'GET', '/api/shop-dues')).body.total, 22000);
+
+  assert.equal((await call(partner, 'DELETE', `/api/shop-dues/${oct.body.id}`)).status, 403);
+  assert.equal((await call(admin, 'DELETE', `/api/shop-dues/${oct.body.id}`)).status, 200);
+  assert.equal((await call(admin, 'GET', '/api/shop-dues')).body.total, 11000);
+  assert.equal((await call(null, 'GET', '/api/shop-dues')).status, 401);
+});

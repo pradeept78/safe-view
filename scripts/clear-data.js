@@ -1,5 +1,5 @@
 // Clears the shop's records so it can start fresh. Users and their passwords are kept.
-// Removes: bills, quotations, projects, payments, project costs, shop expenses, investment,
+// Removes: bills, quotations, projects, payments, project costs, shop expenses, shop bills to pay, investment,
 // website enquiries and materials. Settings go back to their starting values.
 // The activity log is kept, so there is a record of who cleared the data and when.
 //
@@ -14,7 +14,7 @@ const Database = require('better-sqlite3');
 const { openDatabase } = require('../src/db');
 
 // Children first, so no record is left pointing at a removed one.
-const TABLES = ['vendor_payments', 'vendor_bills', 'payments', 'bills', 'expenses', 'investments', 'enquiries', 'glass_types', 'settings'];
+const TABLES = ['vendor_payments', 'vendor_bills', 'payments', 'bills', 'shop_dues', 'expenses', 'investments', 'enquiries', 'glass_types', 'settings'];
 
 async function clearData({ dbFile, backupDir, erase, now = new Date() }) {
   if (!fs.existsSync(dbFile)) throw new Error(`No database at ${dbFile}`);

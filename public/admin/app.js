@@ -1962,7 +1962,11 @@ const OTHER_CATEGORY = '__other__';
 let chosenMonth = new Date().toLocaleDateString('en-CA').slice(0, 7);
 
 async function accountsPage() {
-  const a = await api(`/api/accounts?month=${encodeURIComponent(chosenMonth)}`);
+  const [a, dues] = await Promise.all([api(`/api/accounts?month=${encodeURIComponent(chosenMonth)}`), api('/api/shop-dues')]);
+  const late = (due) => due.due_on < today();
+  const dueRows = dues.open.map((d) => `
+    <tr><td>${shortDate(d.due_on)}${late(d) ? ' <span class="badge overdue">Overdue</span>' : ''}</td><td>${esc(d.category)}</td><td>${esc(d.description)}</td><td class="n">${money(d.amount)}</td>
+      <td class="due-actions"><button type="button" class="btn small" data-pay-due="${d.id}">Mark Paid</button>${removeButton('shop-dues', d.id)}</td></tr>`).join('');
   const rows = a.expenses.map((x) => `
     <tr><td>${shortDate(x.date)}</td><td>${esc(x.category)}</td><td>${esc(x.description)}</td><td>${methodBadge(x.method)}</td><td>${esc(x.created_by_name)}</td><td class="n">${money(x.amount)}</td><td>${removeButton('expenses', x.id)}</td></tr>`).join('');
   shell('accounts', `
@@ -1976,6 +1980,12 @@ async function accountsPage() {
       ${stat('Money in', wholeMoney(a.moneyIn), 'blue')}
       ${stat('Project costs paid', wholeMoney(a.vendorPaid), 'amber')}
       ${stat('Shop expenses', wholeMoney(a.expensesTotal), 'red', '', 'scroll:shopExpenses')}
+    </div>
+    <div class="card">
+      <div class="card-head" id="shopDues"><h2>Shop bills to pay${dues.total > 0 ? ` <span class="muted due-total">${esc(wholeMoney(dues.total))}</span>` : ''}</h2><button type="button" class="btn" id="addDue">+ Add Bill to Pay</button></div>
+      ${dues.open.length ? `<div class="scroll"><table class="ledger"><tr><th>Due</th><th>Category</th><th>Details</th><th class="n">Amount</th><th></th></tr>${dueRows}</table></div>
+      <p class="muted" style="margin-bottom:0">Bills here are not counted as spent until you mark them paid. Then they move to shop expenses for the month you paid.</p>`
+    : '<p class="muted" style="margin:0">Nothing waiting to be paid. Add rent or any other shop bill you owe, so it is not forgotten.</p>'}
     </div>
     <div class="card">
       <div class="split">
@@ -2002,6 +2012,35 @@ async function accountsPage() {
     accountsPage();
   };
   wireMoneyPage(accountsPage);
+  document.getElementById('addDue').onclick = () => openFormPopup({
+    title: 'Add a bill to pay',
+    fields: `<label class="wide">Category<input name="category" list="dueCategories" maxlength="60" value="Rent" required></label>
+      <datalist id="dueCategories">${EXPENSE_CATEGORIES.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
+      <label class="wide">Details<input name="description" maxlength="200" placeholder="October rent"></label>
+      <label>Amount<input type="number" name="amount" min="0.01" step="0.01" inputmode="decimal" required></label>
+      <label>Due date<input type="date" name="dueOn" value="${today()}" required></label>`,
+    saveLabel: 'Add Bill',
+    onSave: async (values) => {
+      await api('/api/shop-dues', 'POST', values);
+      await accountsPage();
+      showToast('Bill added to pay later');
+    },
+  });
+  root.querySelectorAll('[data-pay-due]').forEach((button) => {
+    const due = dues.open.find((d) => String(d.id) === button.dataset.payDue);
+    button.onclick = () => openFormPopup({
+      title: `Pay ${due.description || due.category}`,
+      fields: `<p class="wide pay-due-amount">${esc(due.category)} · <b>${esc(money(due.amount))}</b></p>
+        <label>Paid on<input type="date" name="date" value="${today()}" required></label>${methodChoice}`,
+      note: 'This adds it to shop expenses for the month you paid.',
+      saveLabel: 'Mark Paid',
+      onSave: async (values) => {
+        await api(`/api/shop-dues/${due.id}/pay`, 'POST', values);
+        await accountsPage();
+        showToast(`${money(due.amount)} added to shop expenses`);
+      },
+    });
+  });
 }
 
 // ----- Investment -----
