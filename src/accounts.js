@@ -234,6 +234,33 @@ function registerAccountRoutes(app, { db, requireLogin, requireAdmin, Problem, t
     res.status(201).json({ id: lastInsertRowid });
   });
 
+  // Many entries at once, such as a page of a diary. If any line is wrong, nothing is saved.
+  app.post('/api/investments/bulk', requireLogin, (req, res) => {
+    const list = Array.isArray(req.body.entries) ? req.body.entries : [];
+    if (!list.length) throw new Problem(400, 'Add at least one line');
+    if (list.length > 300) throw new Problem(400, 'Add up to 300 lines at a time');
+    const rows = list.map((entry, index) => {
+      try {
+        const person = text(entry.person, 80);
+        const paidFor = text(entry.paidFor, 200);
+        if (!person) throw new Problem(400, 'Choose who paid');
+        if (!paidFor) throw new Problem(400, 'Enter what this paid for');
+        return { ...readMoney(entry), person, paidFor };
+      } catch (error) {
+        throw new Problem(400, `Line ${index + 1}: ${error.message}`);
+      }
+    });
+    const insert = db.prepare(`
+      INSERT INTO investments (date, person, paid_for, amount, method, note, created_by, created_at)
+      VALUES (@date, @person, @paidFor, @amount, @method, @note, @createdBy, @time)
+    `);
+    const time = now();
+    db.transaction(() => rows.forEach((row) => insert.run({ ...row, createdBy: req.user.id, time })))();
+    const total = round2(rows.reduce((sum, row) => sum + row.amount, 0));
+    res.locals.activityDetail = `${rows.length} entries, ₹${total}`;
+    res.status(201).json({ added: rows.length, total });
+  });
+
   // Mistakes are removed by the admin only, so a partner cannot quietly change the books.
   for (const [path, table] of [['payments', 'payments'], ['vendor-payments', 'vendor_payments'], ['vendor-bills', 'vendor_bills'], ['expenses', 'expenses'], ['investments', 'investments']]) {
     app.delete(`/api/${path}/:id`, requireLogin, requireAdmin, (req, res) => {

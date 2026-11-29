@@ -1097,11 +1097,11 @@ async function usersPage() {
 
 // ----- My account -----
 // A small form in a popup. A mistake shows inside the popup, so it stays open and in view.
-function openFormPopup({ title, fields, note, saveLabel, onSave }) {
+function openFormPopup({ title, fields, note, saveLabel, onSave, onInput, wide }) {
   const returnFocus = document.activeElement;
   const overlay = document.createElement('div');
   overlay.className = 'dialog-overlay quick-overlay';
-  overlay.innerHTML = `<form class="dialog quick" role="dialog" aria-modal="true" aria-labelledby="popupTitle" novalidate>
+  overlay.innerHTML = `<form class="dialog quick ${wide ? 'wide-popup' : ''}" role="dialog" aria-modal="true" aria-labelledby="popupTitle" novalidate>
     <div class="quick-head"><h2 id="popupTitle">${esc(title)}</h2><button type="button" class="quick-close" aria-label="Close">×</button></div>
     <div class="popup-fields">${fields}</div>
     ${note ? `<p class="muted popup-note">${esc(note)}</p>` : ''}
@@ -1142,6 +1142,11 @@ function openFormPopup({ title, fields, note, saveLabel, onSave }) {
       save.disabled = false;
     }
   };
+  if (onInput) {
+    form.addEventListener('input', () => onInput(form));
+    form.addEventListener('change', () => onInput(form));
+    onInput(form);
+  }
   form.querySelector('input').focus();
 }
 
@@ -1979,6 +1984,42 @@ async function accountsPage() {
 // A person keeps the same colour however the amounts change, so colours follow the user list order.
 const PERSON_COLOURS = ['var(--split-glass)', 'var(--split-installation)', 'var(--split-transport)', 'var(--split-other)', 'var(--split-shop)', 'var(--split-left)'];
 
+// Reads pasted lines like "30/10/2026 Lighting board 12,000". The date at the start is optional,
+// the amount at the end is required. Lines starting with # are notes and are skipped.
+const PASTE_DATE = /^(\d{4}-\d{2}-\d{2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4})(?=\s|[|,;:\t-])[\s|,;:\t-]*/;
+const PASTE_AMOUNT = /[\s|,;:\t=-]*(?:₹|rs\.?\s*)?(\d{1,3}(?:,\d{2,3})+|\d+)(?:\.(\d{1,2}))?\s*(?:\/-)?\s*$/i;
+
+function readPastedDate(value) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const [day, month, year] = value.split(/[/.-]/).map(Number);
+  const fullYear = year < 100 ? 2000 + year : year;
+  const iso = `${fullYear}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  const check = new Date(`${iso}T00:00:00Z`);
+  return !Number.isNaN(check.getTime()) && check.toISOString().slice(0, 10) === iso ? iso : null;
+}
+
+function parsePastedLines(textValue, defaultDate) {
+  return String(textValue || '').split(/\r?\n/).map((raw, index) => ({ raw: raw.trim(), number: index + 1 }))
+    .filter((line) => line.raw && !line.raw.startsWith('#'))
+    .map(({ raw, number }) => {
+      let rest = raw;
+      let date = defaultDate;
+      const dateMatch = rest.match(PASTE_DATE);
+      if (dateMatch) {
+        date = readPastedDate(dateMatch[1]);
+        rest = rest.slice(dateMatch[0].length);
+      }
+      const amountMatch = rest.match(PASTE_AMOUNT);
+      const amount = amountMatch ? Number(`${amountMatch[1].replace(/,/g, '')}.${amountMatch[2] || '0'}`) : NaN;
+      const paidFor = (amountMatch ? rest.slice(0, amountMatch.index) : rest).replace(/[\s|,;:\t=-]+$/, '').trim();
+      let error = '';
+      if (!date) error = 'The date is not valid. Use day/month/year, like 30/10/2026';
+      else if (!amountMatch || !(amount > 0)) error = 'No amount at the end of the line';
+      else if (!paidFor) error = 'Missing what it paid for';
+      return { number, raw, date, paidFor, amount, error };
+    });
+}
+
 async function investmentPage() {
   const data = await api('/api/investments');
   // Whole percentages that always add up to 100: the largest leftovers get the spare points.
@@ -2016,10 +2057,47 @@ async function investmentPage() {
       </div>
     </div>
     <div class="card">
-      <div class="card-head"><h2>Investment entries</h2><button type="button" class="btn main" data-quick="investment">+ Add Investment</button></div>
+      <div class="card-head"><h2>Investment entries</h2><div class="card-actions"><button type="button" class="btn" id="pasteMany">Paste many</button><button type="button" class="btn main" data-quick="investment">+ Add Investment</button></div></div>
       ${data.entries.length ? `<div class="scroll"><table class="ledger"><tr><th>Date</th><th>Who paid</th><th>Paid for</th><th>Paid by</th><th>Note</th><th class="n">Amount</th><th></th></tr>${rows}</table></div>` : ''}
     </div>`);
   wireMoneyPage(investmentPage);
+  document.getElementById('pasteMany').onclick = () => {
+    let parsed = [];
+    openFormPopup({
+      title: 'Paste many entries',
+      wide: true,
+      fields: `<label>One entry per line: date (optional), what it paid for, amount
+          <textarea name="lines" rows="9" placeholder="30/10/2026 Lighting board 12,000&#10;31/10/2026 Machine 16,500&#10;Visiting cards and brochures 5,200" spellcheck="false"></textarea></label>
+        <label class="half">Who paid<select name="person">${data.people.map((name) => `<option>${esc(name)}</option>`).join('')}</select></label>
+        <label class="half">Date for lines without one<input type="date" name="date" value="${today()}"></label>
+        ${methodChoice}
+        <div class="paste-preview" id="pastePreview" aria-live="polite"></div>`,
+      note: 'Lines starting with # are skipped. If any line has a problem, nothing is saved until it is fixed.',
+      saveLabel: 'Save All',
+      onInput: (form) => {
+        const values = Object.fromEntries(new FormData(form));
+        parsed = parsePastedLines(values.lines, values.date);
+        const bad = parsed.filter((line) => line.error);
+        const total = parsed.filter((line) => !line.error).reduce((sum, line) => sum + line.amount, 0);
+        const save = form.querySelector('.quick-foot .btn.main');
+        save.disabled = !parsed.length || bad.length > 0;
+        save.textContent = parsed.length && !bad.length ? `Save All ${parsed.length}` : 'Save All';
+        document.getElementById('pastePreview').innerHTML = parsed.length ? `
+          <p class="paste-summary ${bad.length ? 'loss' : ''}">${parsed.length} ${parsed.length === 1 ? 'line' : 'lines'} · ${esc(money(total))}${bad.length ? ` · ${bad.length} to fix` : ''}</p>
+          <div class="paste-rows">${parsed.map((line) => (line.error
+    ? `<div class="paste-row bad"><span>Line ${line.number}: ${esc(line.raw)}</span><small>${esc(line.error)}</small></div>`
+    : `<div class="paste-row"><span>${esc(shortDate(line.date))}</span><b>${esc(line.paidFor)}</b><em>${esc(money(line.amount))}</em></div>`)).join('')}</div>`
+          : '<p class="muted paste-summary">Paste or type lines above to see them here.</p>';
+      },
+      onSave: async (values) => {
+        const result = await api('/api/investments/bulk', 'POST', {
+          entries: parsed.map((line) => ({ date: line.date, paidFor: line.paidFor, amount: line.amount, person: values.person, method: values.method })),
+        });
+        await investmentPage();
+        showToast(`${result.added} entries saved, ${money(result.total)}`);
+      },
+    });
+  };
 }
 
 // ----- Search -----

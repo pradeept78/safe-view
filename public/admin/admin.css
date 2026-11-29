@@ -945,3 +945,19 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 }
 /* Plain tiles get a quiet grey dot, so every tile has the same shape */
 .stat:not(.blue):not(.green):not(.amber):not(.red) small::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none;opacity:.6}
+
+/* Paste many entries */
+.quick.wide-popup{max-width:720px}
+.wide-popup textarea{font:500 14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;min-height:170px}
+.paste-preview{grid-column:1/-1}
+.paste-summary{margin:4px 0 8px;font-weight:700;font-size:13.5px}
+.paste-rows{display:grid;max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.paste-row{display:grid;grid-template-columns:92px minmax(0,1fr) auto;align-items:center;gap:10px;padding:7px 10px;border-bottom:1px solid var(--line);font-size:13px}
+.paste-row:last-child{border-bottom:0}
+.paste-row span{color:var(--muted);font-size:12px}
+.paste-row b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.paste-row em{font-style:normal;font-weight:700;font-variant-numeric:tabular-nums}
+.paste-row.bad{grid-template-columns:minmax(0,1fr);gap:2px;background:var(--red-soft)}
+.paste-row.bad span{color:var(--ink);overflow-wrap:anywhere}
+.paste-row.bad small{color:var(--red-fg);font-weight:700}
+@media (max-width:640px){.paste-row{grid-template-columns:70px minmax(0,1fr) auto}}
