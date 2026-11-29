@@ -138,6 +138,12 @@ test('investment shows the total, who paid and what it paid for', async () => {
   assert.deepEqual(body.byPerson, [{ person: 'Admin', amount: 55000 }, { person: 'Partner 2', amount: 30000 }]);
   assert.deepEqual(body.byPurpose, [{ paidFor: 'Cutting machine', amount: 50000 }, { paidFor: 'Shop deposit', amount: 35000 }]);
   assert.ok(body.people.includes('Partner 3'));
+  assert.equal(body.spentOnShop, body.total + body.shopExpenses);
+  await call(admin, 'POST', '/api/expenses', { date: '2026-06-04', category: 'Materials', description: 'Welding rod', amount: 5000, method: 'cash' });
+  const after = (await call(admin, 'GET', '/api/investments')).body;
+  assert.equal(after.total, 85000);
+  assert.equal(after.shopExpenses, body.shopExpenses + 5000);
+  assert.equal(after.spentOnShop, 85000 + after.shopExpenses);
 });
 
 test('partners add entries, only the admin deletes, and everything needs a login', async () => {

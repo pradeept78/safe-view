@@ -2038,7 +2038,8 @@ async function investmentPage() {
     <div class="head"><h1>Shop Investment</h1></div>
     <div id="msg"></div>
     <div class="stats">
-      ${stat('Total invested', wholeMoney(data.total), 'blue')}
+      ${stat('Total spent on shop', wholeMoney(data.spentOnShop), 'blue', `${wholeMoney(data.total)} invested + ${wholeMoney(data.shopExpenses)} shop expenses`)}
+      ${stat('Total invested', wholeMoney(data.total))}
       ${data.byPerson.slice(0, 3).map((p) => stat(p.person, wholeMoney(p.amount), '', `${shares.get(p.person) ?? 0}% share`)).join('')}
     </div>
     <div class="charts">
