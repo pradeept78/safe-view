@@ -152,6 +152,18 @@ function createSchema(db) {
       created_by INTEGER NOT NULL REFERENCES users(id),
       created_at TEXT NOT NULL
     );
+    -- Bills that come every month, such as rent. Each month's bill is added to shop_dues when its month starts.
+    CREATE TABLE IF NOT EXISTS shop_due_repeats (
+      id INTEGER PRIMARY KEY,
+      category TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      amount REAL NOT NULL,
+      day INTEGER NOT NULL,
+      next_month TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_by INTEGER NOT NULL REFERENCES users(id),
+      created_at TEXT NOT NULL
+    );
     -- Shop bills not paid yet, such as rent. Paying one turns it into a shop expense.
     CREATE TABLE IF NOT EXISTS shop_dues (
       id INTEGER PRIMARY KEY,
@@ -198,6 +210,7 @@ function createSchema(db) {
     db.exec('ALTER TABLE vendor_payments ADD COLUMN vendor_bill_id INTEGER REFERENCES vendor_bills(id)');
     linkVendorPayments(db);
   }
+  if (!hasColumn('shop_dues', 'repeat_id')) db.exec('ALTER TABLE shop_dues ADD COLUMN repeat_id INTEGER REFERENCES shop_due_repeats(id)');
   if (!hasColumn('users', 'active')) db.exec('ALTER TABLE users ADD COLUMN active INTEGER NOT NULL DEFAULT 1');
   if (!hasColumn('bills', 'order_accepted_on')) db.exec('ALTER TABLE bills ADD COLUMN order_accepted_on TEXT');
   if (!hasColumn('bills', 'lost_reason')) db.exec("ALTER TABLE bills ADD COLUMN lost_reason TEXT NOT NULL DEFAULT ''");

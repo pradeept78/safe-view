@@ -14,7 +14,7 @@ const Database = require('better-sqlite3');
 const { openDatabase } = require('../src/db');
 
 // Children first, so no record is left pointing at a removed one.
-const TABLES = ['vendor_payments', 'vendor_bills', 'payments', 'bills', 'shop_dues', 'expenses', 'investments', 'enquiries', 'glass_types', 'settings'];
+const TABLES = ['vendor_payments', 'vendor_bills', 'payments', 'bills', 'shop_dues', 'shop_due_repeats', 'expenses', 'investments', 'enquiries', 'glass_types', 'settings'];
 
 async function clearData({ dbFile, backupDir, erase, now = new Date() }) {
   if (!fs.existsSync(dbFile)) throw new Error(`No database at ${dbFile}`);
