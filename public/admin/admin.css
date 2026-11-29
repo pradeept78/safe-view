@@ -1086,3 +1086,13 @@ a.flow-row:hover{background:color-mix(in srgb,var(--ink) 5%,transparent)}
   .hero-main>.see-all{grid-column:2;justify-self:end}
   .hero-strip{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
+
+/* Edit button beside delete in money lists */
+.row-actions{white-space:nowrap;text-align:right}
+.btn.small.edit-entry{display:inline-grid;place-items:center;width:34px;height:34px;padding:0;margin-right:4px;vertical-align:middle;color:var(--muted)}
+.btn.small.edit-entry svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.btn.small.edit-entry:hover{color:var(--ink)}
+@media (max-width:640px){
+  .scroll table.ledger td.row-actions{order:4;margin-left:auto;display:flex;align-items:center;gap:2px}
+  .scroll table.ledger .btn.small.edit-entry{width:40px;height:40px;border:0;background:none;margin:-6px 0}
+}

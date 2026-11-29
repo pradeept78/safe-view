@@ -304,3 +304,33 @@ test('expenses can be listed for chosen categories, newest first', async () => {
   assert.equal((await call(admin, 'GET', '/api/expenses')).status, 400);
   assert.equal((await call(null, 'GET', '/api/expenses?categories=Rent')).status, 401);
 });
+
+test('the admin can edit investments, expenses and unpaid shop bills, and the change is logged', async () => {
+  const admin = await login('admin');
+  const partner = await login('partner2');
+  const inv = await call(admin, 'POST', '/api/investments', { date: '2026-10-31', person: 'Admin', paidFor: 'Labour', amount: 10000, method: 'cash' });
+  assert.equal((await call(partner, 'PUT', `/api/investments/${inv.body.id}`, { date: '2026-10-31', person: 'Admin', paidFor: 'Labour', amount: 9000, method: 'cash' })).status, 403);
+  assert.equal((await call(admin, 'PUT', `/api/investments/${inv.body.id}`, { date: '2026-10-31', person: 'Admin', paidFor: '', amount: 9000, method: 'cash' })).status, 400);
+  assert.equal((await call(admin, 'PUT', '/api/investments/999999', { date: '2026-10-31', person: 'Admin', paidFor: 'X', amount: 1, method: 'cash' })).status, 404);
+  assert.equal((await call(admin, 'PUT', `/api/investments/${inv.body.id}`, { date: '2026-10-30', person: 'Partner 2', paidFor: 'Labour', amount: 9000, method: 'online', note: 'Split bill' })).status, 200);
+  const saved = (await call(admin, 'GET', '/api/investments')).body.entries.find((e) => e.id === inv.body.id);
+  assert.deepEqual([saved.date, saved.person, saved.amount, saved.method, saved.note], ['2026-10-30', 'Partner 2', 9000, 'online', 'Split bill']);
+
+  const exp = await call(admin, 'POST', '/api/expenses', { date: '2026-12-02', category: 'Rent', description: 'Rent', amount: 11000, method: 'cash' });
+  assert.equal((await call(admin, 'PUT', `/api/expenses/${exp.body.id}`, { date: '2026-12-03', category: 'Rent', description: 'December rent', amount: 11500, method: 'online' })).status, 200);
+  const month = (await call(admin, 'GET', '/api/accounts?month=2026-12')).body;
+  const edited = month.expenses.find((e) => e.id === exp.body.id);
+  assert.deepEqual([edited.date, edited.description, edited.amount], ['2026-12-03', 'December rent', 11500]);
+
+  const due = await call(admin, 'POST', '/api/shop-dues', { dueOn: '2026-12-10', category: 'Rent', description: 'Dec rent', amount: 11000 });
+  assert.equal((await call(admin, 'PUT', `/api/shop-dues/${due.body.id}`, { dueOn: '2027-01-10', category: 'Rent', description: 'December rent', amount: 11000 })).status, 200);
+  assert.equal((await call(admin, 'GET', '/api/shop-dues')).body.open.find((d) => d.id === due.body.id).due_on, '2027-01-10');
+  await call(admin, 'POST', `/api/shop-dues/${due.body.id}/pay`, { date: '2027-01-05', method: 'cash' });
+  assert.equal((await call(admin, 'PUT', `/api/shop-dues/${due.body.id}`, { dueOn: '2027-01-10', category: 'Rent', amount: 1 })).status, 409);
+
+  const log = (await call(admin, 'GET', '/api/activity')).body;
+  const rows = Array.isArray(log) ? log : log.entries || log.rows || [];
+  const edit = rows.find((row) => row.action === 'Edited an investment');
+  assert.ok(edit, 'edit was logged');
+  assert.match(edit.detail, /₹ 10000 → 9000/);
+});

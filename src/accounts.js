@@ -417,6 +417,51 @@ function registerAccountRoutes(app, { db, requireLogin, requireAdmin, Problem, t
     res.json({ ok: true });
   });
 
+  // The admin can correct an entry in place. The activity log keeps what each field was before.
+  const changes = (before, after, labels) => Object.entries(labels)
+    .filter(([key]) => String(before[key] ?? '') !== String(after[key] ?? ''))
+    .map(([key, label]) => `${label} ${before[key] || '–'} → ${after[key] || '–'}`).join('; ') || 'No change';
+  const findEntry = (table, id, missing) => {
+    const entry = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(Number(id));
+    if (!entry) throw new Problem(404, missing);
+    return entry;
+  };
+
+  app.put('/api/investments/:id', requireLogin, requireAdmin, (req, res) => {
+    const entry = findEntry('investments', req.params.id, 'Entry not found');
+    const person = text(req.body.person, 80);
+    const paidFor = text(req.body.paidFor, 200);
+    if (!person) throw new Problem(400, 'Choose who paid');
+    if (!paidFor) throw new Problem(400, 'Enter what this paid for');
+    const next = { ...readMoney(req.body), person, paid_for: paidFor };
+    db.prepare('UPDATE investments SET date = @date, person = @person, paid_for = @paid_for, amount = @amount, method = @method, note = @note WHERE id = @id').run({ ...next, id: entry.id });
+    res.locals.activityDetail = `${entry.paid_for}: ${changes(entry, next, { date: 'date', person: 'who paid', paid_for: 'paid for', amount: '₹', method: 'paid by', note: 'note' })}`;
+    res.json({ ok: true });
+  });
+
+  app.put('/api/expenses/:id', requireLogin, requireAdmin, (req, res) => {
+    const entry = findEntry('expenses', req.params.id, 'Entry not found');
+    const category = text(req.body.category, 60);
+    if (!category) throw new Problem(400, 'Choose or type a category');
+    const next = { ...readMoney(req.body), category, description: text(req.body.description, 200) };
+    db.prepare('UPDATE expenses SET date = @date, category = @category, description = @description, amount = @amount, method = @method, note = @note WHERE id = @id').run({ ...next, id: entry.id });
+    res.locals.activityDetail = `${entry.description || entry.category}: ${changes(entry, next, { date: 'date', category: 'category', description: 'details', amount: '₹', method: 'paid by', note: 'note' })}`;
+    res.json({ ok: true });
+  });
+
+  app.put('/api/shop-dues/:id', requireLogin, requireAdmin, (req, res) => {
+    const due = findEntry('shop_dues', req.params.id, 'Bill not found');
+    if (due.expense_id) throw new Problem(409, 'This bill is paid. Edit its shop expense instead.');
+    const category = text(req.body.category, 60);
+    if (!category) throw new Problem(400, 'Choose or type a category');
+    const amount = round2(Number(req.body.amount));
+    if (!Number.isFinite(amount) || amount <= 0) throw new Problem(400, 'Enter an amount more than zero');
+    const next = { due_on: readDate(req.body.dueOn), category, description: text(req.body.description, 200), amount, note: text(req.body.note, 300) };
+    db.prepare('UPDATE shop_dues SET due_on = @due_on, category = @category, description = @description, amount = @amount, note = @note WHERE id = @id').run({ ...next, id: due.id });
+    res.locals.activityDetail = `${due.description || due.category}: ${changes(due, next, { due_on: 'due', category: 'category', description: 'details', amount: '₹', note: 'note' })}`;
+    res.json({ ok: true });
+  });
+
   // Mistakes are removed by the admin only, so a partner cannot quietly change the books.
   for (const [path, table] of [['payments', 'payments'], ['vendor-payments', 'vendor_payments'], ['vendor-bills', 'vendor_bills'], ['expenses', 'expenses'], ['investments', 'investments']]) {
     app.delete(`/api/${path}/:id`, requireLogin, requireAdmin, (req, res) => {

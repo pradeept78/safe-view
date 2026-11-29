@@ -100,6 +100,7 @@ Confirmed profit comes from completed projects. Expected profit comes from proje
 - Monthly Accounts has Shop bills to pay, for bills owed such as rent. Mark Paid moves a bill into shop expenses for the month it was paid. A bill can repeat every month, such as rent, and each month's bill is added when the month starts.
 - Overview has a Profit vs invested graph: running totals of the money invested and the profit after shop expenses, so you can see when the investment is earned back.
 - Investment shows Total spent on shop: the partners' investment plus shop expenses paid from the shop's own money.
+- The admin can edit an investment, shop expense or unpaid bill in place (pencil button). The Activity log keeps what it was before.
 - Investment has Paste many: paste lines like "30/10/2026 Lighting board 12,000", check the preview, and save them all at once.
 - Quick add, in the sidebar or top bar, records payments, costs, expenses and investment from any page.
 - Add buttons on each page open the same popup, already set to that project or cost.
