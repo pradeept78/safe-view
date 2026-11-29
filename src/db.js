@@ -152,6 +152,18 @@ function createSchema(db) {
       created_by INTEGER NOT NULL REFERENCES users(id),
       created_at TEXT NOT NULL
     );
+    -- Shop bills not paid yet, such as rent. Paying one turns it into a shop expense.
+    CREATE TABLE IF NOT EXISTS shop_dues (
+      id INTEGER PRIMARY KEY,
+      due_on TEXT NOT NULL,
+      category TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      amount REAL NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      expense_id INTEGER REFERENCES expenses(id),
+      created_by INTEGER NOT NULL REFERENCES users(id),
+      created_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS activity_log (
       id INTEGER PRIMARY KEY,
       who TEXT NOT NULL,

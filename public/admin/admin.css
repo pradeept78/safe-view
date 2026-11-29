@@ -965,3 +965,10 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 /* Profit vs invested */
 .payback-card{margin-bottom:18px}
 .zero-line{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 3;opacity:.7}
+
+/* Shop bills to pay */
+.badge.overdue{background:var(--red-soft);color:var(--red-fg);margin-left:6px;padding:2px 8px;font-size:11px}
+.due-total{font-size:14px;font-weight:600;margin-left:6px}
+.due-actions{white-space:nowrap;text-align:right}
+.due-actions .btn+.btn{margin-left:6px}
+.pay-due-amount{grid-column:1/-1;margin:0 0 4px;font-size:15px}
