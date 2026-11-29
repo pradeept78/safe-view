@@ -1741,7 +1741,7 @@ async function summaryPage() {
     <div class="head"><h1>Summary</h1></div>
     <div id="msg"></div>
     ${hero}
-    <div class="flow-grid">
+    <div class="flow-grid three">
       <div id="oweCard">${oweCard}</div>
       ${monthCard}
       ${shareCard}
@@ -2166,7 +2166,7 @@ async function accountsPage() {
   const [a, dues] = await Promise.all([api(`/api/accounts?month=${encodeURIComponent(chosenMonth)}`), api('/api/shop-dues')]);
   const late = (due) => due.due_on < today();
   const dueRows = dues.open.map((d) => `
-    <tr><td>${shortDate(d.due_on)}${late(d) ? ' <span class="badge overdue">Overdue</span>' : ''}${d.repeat_id ? ' <span class="badge monthly">Monthly</span>' : ''}</td><td>${esc(d.category)}</td><td>${esc(d.description)}</td><td class="n">${rupees(d.amount)}</td>
+    <tr><td>${shortDate(d.due_on)}${late(d) ? ' <span class="badge overdue">Overdue</span>' : ''}${d.repeat_id ? ' <span class="badge monthly">Monthly</span>' : ''}</td><td>${esc(d.category)}${d.description ? `<small class="phone-only">${esc(d.description)}</small>` : ''}</td><td>${esc(d.description)}</td><td class="n">${rupees(d.amount)}</td>
       <td class="due-actions"><button type="button" class="btn small" data-pay-due="${d.id}">Mark Paid</button>${removeButton('shop-dues', d.id)}</td></tr>`).join('');
   const rows = a.expenses.map((x) => `
     <tr><td>${shortDate(x.date)}</td><td>${esc(x.category)}</td><td>${esc(x.description)}</td><td>${methodBadge(x.method)}</td><td>${esc(x.created_by_name)}</td><td class="n">${rupees(x.amount)}</td><td>${removeButton('expenses', x.id)}</td></tr>`).join('');
@@ -2184,7 +2184,7 @@ async function accountsPage() {
     </div>
     <div class="card">
       <div class="card-head" id="shopDues"><h2>Shop bills to pay${dues.total > 0 ? ` <span class="muted due-total">${esc(wholeMoney(dues.total))}</span>` : ''}</h2><button type="button" class="btn" id="addDue">+ Add Bill to Pay</button></div>
-      ${dues.open.length ? `<div class="scroll"><table class="ledger"><tr><th>Due</th><th>Category</th><th>Details</th><th class="n">Amount</th><th></th></tr>${dueRows}</table></div>
+      ${dues.open.length ? `<div class="scroll"><table class="ledger dues-table"><tr><th>Due</th><th>Category</th><th>Details</th><th class="n">Amount</th><th></th></tr>${dueRows}</table></div>
       <p class="muted" style="margin-bottom:0">Bills here are not counted as spent until you mark them paid. Then they move to shop expenses for the month you paid.</p>`
     : '<p class="muted" style="margin:0">Nothing waiting to be paid. Add rent or any other shop bill you owe, so it is not forgotten.</p>'}
       ${dues.repeats.length ? `<div class="repeats"><h3>Every month</h3>${dues.repeats.map((r) => `<div class="repeat-row"><span><b>${esc(r.description || r.category)}</b><small>${esc(r.category)} · ${esc(rupees(r.amount))} due on the ${ordinal(r.day)}, next in ${esc(monthLong(r.nextMonth))}</small></span>${me.role === 'admin' ? `<button type="button" class="btn small" data-stop-repeat="${r.id}">Stop</button>` : ''}</div>`).join('')}</div>` : ''}
