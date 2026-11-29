@@ -1036,3 +1036,8 @@ a.flow-row:hover{background:color-mix(in srgb,var(--ink) 5%,transparent)}
 .month-table .total-row td{font-weight:800}
 @media (min-width:641px){.month-table .total-row td{border-top:2px solid var(--line)}}
 .month-table tr.empty-month td,.month-table td.nil{color:var(--muted)}
+
+/* Rent and staff cards */
+.regular-grid{margin-top:14px}
+@media (min-width:1500px){.regular-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.regular-grid .flow-rows{max-height:340px;overflow:auto}

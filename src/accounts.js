@@ -320,6 +320,16 @@ function registerAccountRoutes(app, { db, requireLogin, requireAdmin, Problem, t
     }
   });
 
+  // Every shop expense in the chosen categories, such as Rent and Staff, newest first.
+  app.get('/api/expenses', requireLogin, (req, res) => {
+    const categories = String(req.query.categories ?? '').split(',').map((name) => name.trim()).filter(Boolean).slice(0, 20);
+    if (!categories.length) throw new Problem(400, 'Choose at least one category');
+    const expenses = db.prepare(`
+      SELECT e.id, e.date, e.category, e.description, e.amount, e.method, e.note FROM expenses e
+      WHERE lower(e.category) IN (${categories.map(() => '?').join(', ')}) ORDER BY e.date DESC, e.id DESC`).all(...categories.map((name) => name.toLowerCase()));
+    res.json({ expenses });
+  });
+
   // Shop expenses for every month since the first one, by category, so a month with nothing paid still shows.
   app.get('/api/expense-months', requireLogin, (req, res) => {
     const rows = db.prepare(`

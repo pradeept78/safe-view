@@ -291,3 +291,16 @@ test('shop expenses by month list every month since the first, by category, with
   assert.equal(body.totals.Staff, body.months.reduce((all, row) => all + row.byCategory.Staff, 0));
   assert.equal((await call(null, 'GET', '/api/expense-months')).status, 401);
 });
+
+test('expenses can be listed for chosen categories, newest first', async () => {
+  const admin = await login('admin');
+  await call(admin, 'POST', '/api/expenses', { date: '2023-05-01', category: 'Rent', description: 'May rent', amount: 11000, method: 'cash' });
+  await call(admin, 'POST', '/api/expenses', { date: '2023-06-01', category: 'Rent', description: 'June rent', amount: 11000, method: 'cash' });
+  await call(admin, 'POST', '/api/expenses', { date: '2023-06-02', category: 'Tools', description: 'Drill', amount: 900, method: 'cash' });
+  const { body } = await call(admin, 'GET', '/api/expenses?categories=rent,Staff');
+  const rents = body.expenses.filter((e) => e.date.startsWith('2023'));
+  assert.deepEqual(rents.map((e) => e.description), ['June rent', 'May rent']);
+  assert.ok(body.expenses.every((e) => ['Rent', 'Staff'].includes(e.category)));
+  assert.equal((await call(admin, 'GET', '/api/expenses')).status, 400);
+  assert.equal((await call(null, 'GET', '/api/expenses?categories=Rent')).status, 401);
+});
