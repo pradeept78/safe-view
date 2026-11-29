@@ -2109,7 +2109,7 @@ async function accountsPage() {
   const [a, dues] = await Promise.all([api(`/api/accounts?month=${encodeURIComponent(chosenMonth)}`), api('/api/shop-dues')]);
   const late = (due) => due.due_on < today();
   const dueRows = dues.open.map((d) => `
-    <tr><td>${shortDate(d.due_on)}${late(d) ? ' <span class="badge overdue">Overdue</span>' : ''}</td><td>${esc(d.category)}</td><td>${esc(d.description)}</td><td class="n">${money(d.amount)}</td>
+    <tr><td>${shortDate(d.due_on)}${late(d) ? ' <span class="badge overdue">Overdue</span>' : ''}${d.repeat_id ? ' <span class="badge monthly">Monthly</span>' : ''}</td><td>${esc(d.category)}</td><td>${esc(d.description)}</td><td class="n">${money(d.amount)}</td>
       <td class="due-actions"><button type="button" class="btn small" data-pay-due="${d.id}">Mark Paid</button>${removeButton('shop-dues', d.id)}</td></tr>`).join('');
   const rows = a.expenses.map((x) => `
     <tr><td>${shortDate(x.date)}</td><td>${esc(x.category)}</td><td>${esc(x.description)}</td><td>${methodBadge(x.method)}</td><td>${esc(x.created_by_name)}</td><td class="n">${money(x.amount)}</td><td>${removeButton('expenses', x.id)}</td></tr>`).join('');
@@ -2130,6 +2130,7 @@ async function accountsPage() {
       ${dues.open.length ? `<div class="scroll"><table class="ledger"><tr><th>Due</th><th>Category</th><th>Details</th><th class="n">Amount</th><th></th></tr>${dueRows}</table></div>
       <p class="muted" style="margin-bottom:0">Bills here are not counted as spent until you mark them paid. Then they move to shop expenses for the month you paid.</p>`
     : '<p class="muted" style="margin:0">Nothing waiting to be paid. Add rent or any other shop bill you owe, so it is not forgotten.</p>'}
+      ${dues.repeats.length ? `<div class="repeats"><h3>Every month</h3>${dues.repeats.map((r) => `<div class="repeat-row"><span><b>${esc(r.description || r.category)}</b><small>${esc(r.category)} · ${esc(money(r.amount))} due on the ${ordinal(r.day)}, next in ${esc(monthLong(r.nextMonth))}</small></span>${me.role === 'admin' ? `<button type="button" class="btn small" data-stop-repeat="${r.id}">Stop</button>` : ''}</div>`).join('')}</div>` : ''}
     </div>
     <div class="card">
       <div class="split">
@@ -2162,13 +2163,28 @@ async function accountsPage() {
       <datalist id="dueCategories">${EXPENSE_CATEGORIES.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
       <label class="wide">Details<input name="description" maxlength="200" placeholder="October rent"></label>
       <label>Amount<input type="number" name="amount" min="0.01" step="0.01" inputmode="decimal" required></label>
-      <label>Due date<input type="date" name="dueOn" value="${today()}" required></label>`,
+      <label>Due date<input type="date" name="dueOn" value="${today()}" required></label>
+      <label class="wide check-row"><input type="checkbox" name="repeatsMonthly"><span><b>Repeats every month</b><small>A new bill is added on the same day each month, such as rent or a monthly salary.</small></span></label>`,
     saveLabel: 'Add Bill',
     onSave: async (values) => {
-      await api('/api/shop-dues', 'POST', values);
+      await api('/api/shop-dues', 'POST', { ...values, repeatsMonthly: values.repeatsMonthly === 'on' });
       await accountsPage();
-      showToast('Bill added to pay later');
+      showToast(values.repeatsMonthly === 'on' ? 'Monthly bill added' : 'Bill added to pay later');
     },
+  });
+  root.querySelectorAll('[data-stop-repeat]').forEach((button) => {
+    button.onclick = async () => {
+      const sure = await openDialog({
+        title: 'Stop this monthly bill?', message: 'No new bills will be added from next month. Bills already listed stay until you pay or delete them.', confirmLabel: 'Stop Repeating', cancelLabel: 'Keep It',
+      });
+      if (!sure) return;
+      try {
+        await api(`/api/shop-repeats/${button.dataset.stopRepeat}`, 'DELETE');
+        await accountsPage();
+      } catch (error) {
+        showAlert('msg', error.message);
+      }
+    };
   });
   root.querySelectorAll('[data-pay-due]').forEach((button) => {
     const due = dues.open.find((d) => String(d.id) === button.dataset.payDue);
@@ -2186,6 +2202,8 @@ async function accountsPage() {
     });
   });
 }
+
+const ordinal = (day) => `${day}${[11, 12, 13].includes(day % 100) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[day % 10] || 'th')}`;
 
 // ----- Investment -----
 // A person keeps the same colour however the amounts change, so colours follow the user list order.

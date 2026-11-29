@@ -232,3 +232,45 @@ test('profit shares must add up to 100%, and only the admin changes them', async
   assert.deepEqual((await call(partner, 'GET', '/api/profit-shares')).body.shares, saved.body.shares);
   assert.equal((await call(null, 'GET', '/api/profit-shares')).status, 401);
 });
+
+test('a monthly bill adds one bill each month, catching up missed months, until it is stopped', async () => {
+  const admin = await login('admin');
+  const partner = await login('partner2');
+  const shift = (months) => {
+    const date = new Date(Date.now() + 5.5 * 3600000);
+    date.setUTCDate(1);
+    date.setUTCMonth(date.getUTCMonth() + months);
+    return date.toISOString().slice(0, 7);
+  };
+  const made = await call(partner, 'POST', '/api/shop-dues', { dueOn: `${shift(-2)}-05`, category: 'Rent', description: 'Shop rent', amount: 11000, repeatsMonthly: true });
+  assert.equal(made.status, 201);
+  const rent = (body) => body.open.filter((due) => due.description === 'Shop rent');
+  let body = (await call(admin, 'GET', '/api/shop-dues')).body;
+  assert.deepEqual(rent(body).map((due) => due.due_on), [`${shift(-2)}-05`, `${shift(-1)}-05`, `${shift(0)}-05`]);
+  assert.ok(rent(body).every((due) => due.repeat_id));
+  const repeat = body.repeats.find((item) => item.description === 'Shop rent');
+  assert.equal(repeat.nextMonth, shift(1));
+  assert.equal(repeat.day, 5);
+
+  // Asking again adds nothing more, and a bill deleted by hand does not come back.
+  const current = rent(body).at(-1);
+  assert.equal((await call(admin, 'DELETE', `/api/shop-dues/${current.id}`)).status, 200);
+  body = (await call(admin, 'GET', '/api/shop-dues')).body;
+  assert.equal(rent(body).length, 2);
+
+  assert.equal((await call(partner, 'DELETE', `/api/shop-repeats/${repeat.id}`)).status, 403);
+  assert.equal((await call(admin, 'DELETE', `/api/shop-repeats/${repeat.id}`)).status, 200);
+  body = (await call(admin, 'GET', '/api/shop-dues')).body;
+  assert.ok(!body.repeats.some((item) => item.id === repeat.id));
+  assert.equal(rent(body).length, 2);
+
+  // Days after the 28th do not come every month, so the bill moves to the 28th.
+  await call(admin, 'POST', '/api/shop-dues', { dueOn: '2099-01-31', category: 'Rent', description: 'Far rent', amount: 1, repeatsMonthly: true });
+  const far = (await call(admin, 'GET', '/api/shop-dues')).body.repeats.find((item) => item.description === 'Far rent');
+  assert.deepEqual([far.day, far.nextMonth], [28, '2099-02']);
+
+  const once = await call(admin, 'POST', '/api/shop-dues', { dueOn: `${shift(-3)}-05`, category: 'Repairs', description: 'One-off', amount: 500 });
+  body = (await call(admin, 'GET', '/api/shop-dues')).body;
+  assert.equal(body.open.filter((due) => due.description === 'One-off').length, 1);
+  assert.equal(body.open.find((due) => due.id === once.body.id).repeat_id, null);
+});

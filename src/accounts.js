@@ -296,12 +296,46 @@ function registerAccountRoutes(app, { db, requireLogin, requireAdmin, Problem, t
     res.json({ shares: readShares() });
   });
 
+  // Monthly bills: each month's bill is added once its month has started, catching up any missed months.
+  // A bill deleted by hand is not added again, because each repeat remembers the next month it owes.
+  const nextMonth = (month) => {
+    const [year, number] = month.split('-').map(Number);
+    return number === 12 ? `${year + 1}-01` : `${year}-${String(number + 1).padStart(2, '0')}`;
+  };
+  const indiaMonth = () => new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 7);
+  const addRepeatDue = db.prepare(`
+    INSERT INTO shop_dues (due_on, category, description, amount, note, repeat_id, created_by, created_at)
+    VALUES (@dueOn, @category, @description, @amount, '', @repeatId, @createdBy, @time)`);
+  const catchUpRepeats = db.transaction(() => {
+    const thisMonth = indiaMonth();
+    for (const repeat of db.prepare('SELECT * FROM shop_due_repeats WHERE active = 1 AND next_month <= ?').all(thisMonth)) {
+      let month = repeat.next_month;
+      for (let guard = 0; month <= thisMonth && guard < 120; guard += 1, month = nextMonth(month)) {
+        addRepeatDue.run({
+          dueOn: `${month}-${String(repeat.day).padStart(2, '0')}`, category: repeat.category, description: repeat.description,
+          amount: repeat.amount, repeatId: repeat.id, createdBy: repeat.created_by, time: now(),
+        });
+      }
+      db.prepare('UPDATE shop_due_repeats SET next_month = ? WHERE id = ?').run(month, repeat.id);
+    }
+  });
+
   // Shop bills still to pay, such as rent. They are not counted as spent until paid.
   app.get('/api/shop-dues', requireLogin, (req, res) => {
+    catchUpRepeats();
     const open = db.prepare(`
       SELECT d.*, u.name AS created_by_name FROM shop_dues d JOIN users u ON u.id = d.created_by
       WHERE d.expense_id IS NULL ORDER BY d.due_on, d.id`).all();
-    res.json({ open, total: sum(open) });
+    const repeats = db.prepare('SELECT id, category, description, amount, day, next_month AS nextMonth FROM shop_due_repeats WHERE active = 1 ORDER BY day, id').all();
+    res.json({ open, total: sum(open), repeats });
+  });
+
+  app.delete('/api/shop-repeats/:id', requireLogin, requireAdmin, (req, res) => {
+    const repeat = db.prepare('SELECT * FROM shop_due_repeats WHERE id = ? AND active = 1').get(Number(req.params.id));
+    if (!repeat) throw new Problem(404, 'Repeating bill not found');
+    db.prepare('UPDATE shop_due_repeats SET active = 0 WHERE id = ?').run(repeat.id);
+    res.locals.activityDetail = `${repeat.description || repeat.category} ₹${repeat.amount}`;
+    res.json({ ok: true });
   });
 
   app.post('/api/shop-dues', requireLogin, (req, res) => {
@@ -309,11 +343,20 @@ function registerAccountRoutes(app, { db, requireLogin, requireAdmin, Problem, t
     if (!category) throw new Problem(400, 'Choose or type a category');
     const amount = round2(Number(req.body.amount));
     if (!Number.isFinite(amount) || amount <= 0) throw new Problem(400, 'Enter an amount more than zero');
-    const { lastInsertRowid } = db.prepare(`
-      INSERT INTO shop_dues (due_on, category, description, amount, note, created_by, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(readDate(req.body.dueOn), category, text(req.body.description, 200), amount, text(req.body.note, 300), req.user.id, now());
-    res.locals.activityDetail = `${category} ₹${amount} due ${req.body.dueOn}`;
+    const dueOn = readDate(req.body.dueOn);
+    const description = text(req.body.description, 200);
+    const repeats = req.body.repeatsMonthly === true || req.body.repeatsMonthly === 'on';
+    const lastInsertRowid = db.transaction(() => {
+      // Days after the 28th do not exist in every month, so a repeating bill falls on the 28th at the latest.
+      const repeatId = repeats ? db.prepare(`
+        INSERT INTO shop_due_repeats (category, description, amount, day, next_month, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(category, description, amount, Math.min(Number(dueOn.slice(8, 10)), 28), nextMonth(dueOn.slice(0, 7)), req.user.id, now()).lastInsertRowid : null;
+      return db.prepare(`
+        INSERT INTO shop_dues (due_on, category, description, amount, note, repeat_id, created_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(dueOn, category, description, amount, text(req.body.note, 300), repeatId, req.user.id, now()).lastInsertRowid;
+    })();
+    res.locals.activityDetail = `${category} ₹${amount} due ${dueOn}${repeats ? ', every month' : ''}`;
     res.status(201).json({ id: lastInsertRowid });
   });
 
