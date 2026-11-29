@@ -156,3 +156,22 @@ test('partners add entries, only the admin deletes, and everything needs a login
   }
   assert.equal((await call(null, 'POST', '/api/expenses', { date: '2026-10-01', category: 'Rent', amount: 1, method: 'cash' })).status, 401);
 });
+
+test('many investment entries save together, or not at all', async () => {
+  const admin = await login('admin');
+  const before = (await call(admin, 'GET', '/api/investments')).body.total;
+  const good = [
+    { date: '2026-10-30', person: 'Admin', paidFor: 'Lighting board', amount: 12000, method: 'cash' },
+    { date: '2026-10-31', person: 'Admin', paidFor: 'Machine', amount: 16500, method: 'online' },
+  ];
+  const bad = await call(admin, 'POST', '/api/investments/bulk', { entries: [...good, { date: '2026-10-31', person: 'Admin', paidFor: '', amount: 5, method: 'cash' }] });
+  assert.equal(bad.status, 400);
+  assert.match(bad.body.error, /^Line 3:/);
+  assert.equal((await call(admin, 'GET', '/api/investments')).body.total, before);
+  const saved = await call(admin, 'POST', '/api/investments/bulk', { entries: good });
+  assert.equal(saved.status, 201);
+  assert.equal(saved.body.added, 2);
+  assert.equal((await call(admin, 'GET', '/api/investments')).body.total, before + 28500);
+  assert.equal((await call(admin, 'POST', '/api/investments/bulk', { entries: [] })).status, 400);
+  assert.equal((await call(null, 'POST', '/api/investments/bulk', { entries: good })).status, 401);
+});
