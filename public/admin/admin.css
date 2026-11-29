@@ -1111,3 +1111,22 @@ a.flow-row:hover{background:color-mix(in srgb,var(--ink) 5%,transparent)}
 .entry-count{margin:0 0 8px;font-size:12.5px;color:var(--muted);font-weight:600}
 .invest-grid{align-items:start}
 .invest-grid>div>.flow-card{height:auto}
+
+/* Home */
+.setup-note{margin:0 0 10px;padding:9px 12px;border-radius:10px;background:var(--blue-bg);color:var(--blue-fg);font-size:13px;line-height:1.45}
+.setup-note b{font-weight:800}
+.home-charts{margin-top:14px}
+.home-charts>div>.card{height:100%;margin:0}
+.charts.single{grid-template-columns:minmax(0,1fr)}
+
+/* Touch screens: every button and link is at least 44px to tap, as Apple recommends */
+@media (pointer:coarse){
+  .btn,.btn.small,.chips button,.more-toggle,.icon-btn,.quick-close{min-height:44px}
+  .icon-btn,.quick-close{min-width:44px}
+  .btn.small.edit-entry{width:44px;height:44px}
+  .see-all,.month-table td a,.month-list details>a,a.link,button.link{display:inline-flex;align-items:center;min-height:44px}
+  .scroll table.ledger td .btn.danger{min-width:44px;min-height:44px}
+  .month-list summary{min-height:44px;align-items:center}
+  .scroll table.ledger .btn.small.edit-entry{width:44px;height:44px}
+  .dues-table .due-actions .btn.small{min-height:44px}
+}

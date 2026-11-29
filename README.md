@@ -96,7 +96,7 @@ Confirmed profit comes from completed projects. Expected profit comes from proje
 - Insights lists things worth noticing, money owed by age, top customers, best-selling glass and the vendors you pay most. Each item opens the related project or page.
 - Search (Cmd+K, or the search button) finds any bill by customer, phone or number from every page.
 - A waiting quotation shows Mark as Won, Mark as Lost and a call date at the top. An enquiry has Make Quote, which starts a bill with its details.
-- Summary puts it all on one page: total invested, profit, money owed to and by the shop, this month's spending, each partner's profit share (set by the admin), Rent and Staff payments (paid and still to pay), and shop expenses by month and category.
+- Home puts it all on one page (the old Overview and Summary together), with cash from projects and a setup-phase note while the shop is not yet in profit: total invested, profit, money owed to and by the shop, this month's spending, each partner's profit share (set by the admin), Rent and Staff payments (paid and still to pay), and shop expenses by month and category.
 - Monthly Accounts has Shop bills to pay, for bills owed such as rent. Mark Paid moves a bill into shop expenses for the month it was paid. A bill can repeat every month, such as rent, and each month's bill is added when the month starts.
 - Overview has a Profit vs invested graph: running totals of the money invested and the profit after shop expenses, so you can see when the investment is earned back.
 - Investment shows Total spent on shop: the partners' investment plus shop expenses paid from the shop's own money.

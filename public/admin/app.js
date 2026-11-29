@@ -2,9 +2,11 @@ const root = document.getElementById('app');
 let me = null;
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const money = (value) => `${value < 0 ? '-' : ''}₹${Math.abs(Number(value || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+// Bills show every rupee and paisa, as a GST bill should. Everywhere else on screen, whole rupees drop the .00.
+const billMoney = (value) => `${value < 0 ? '-' : ''}₹${Math.abs(Number(value || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (value) => billMoney(value).replace(/\.00$/, '');
 // Lists of money in and out read better without .00; paise still show when there are any.
-const rupees = (value) => money(value).replace(/\.00$/, '');
+const rupees = money;
 const when = (iso) => new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 const STATUS = { draft: 'Draft', pending: 'Waiting for admin', approved: 'Approved' };
 const badge = (status) => `<span class="badge ${esc(status)}">${esc(STATUS[status] || status)}</span>`;
@@ -80,7 +82,7 @@ function goTo(target) {
 function shell(active, content) {
   const link = (hash, label) => `<a href="#/${hash}" class="${active === hash ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[hash]}</svg>${label}</a>`;
   const tab = (hash, label) => `<a href="#/${hash}" class="${active === hash ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[hash]}</svg>${label}</a>`;
-  const more = [['summary', 'Summary'], ['insights', 'Insights'], ['accounts', 'Monthly Accounts'], ['investment', 'Investment'], ['enquiries', 'Enquiries'], ['rates', 'Materials & Rates'], ...(me.role === 'admin' ? [['users', 'Users'], ['activity', 'Activity']] : []), ['settings', 'Settings'], ['account', 'My Account']];
+  const more = [['insights', 'Insights'], ['accounts', 'Monthly Accounts'], ['investment', 'Investment'], ['enquiries', 'Enquiries'], ['rates', 'Materials & Rates'], ...(me.role === 'admin' ? [['users', 'Users'], ['activity', 'Activity']] : []), ['settings', 'Settings'], ['account', 'My Account']];
   const moreActive = more.some(([hash]) => hash === active);
   const navScroll = root.querySelector('.side nav')?.scrollTop || 0;
   root.innerHTML = `
@@ -89,7 +91,7 @@ function shell(active, content) {
         <img src="/img/word-t.png" alt="Safe View Glass Solutions">
         <button type="button" class="search-btn" id="searchBtn" aria-label="Search bills and customers"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.500-3.500"/></svg><span>Search</span><kbd>⌘K</kbd></button>
         <button type="button" class="quick-btn" id="quickAdd" aria-label="Quick add" title="Quick add"><span class="quick-plus" aria-hidden="true">+</span><span class="quick-label">Quick add</span></button>
-        <nav aria-label="Dashboard">${link('overview', 'Overview')}${link('summary', 'Summary')}${link('insights', 'Insights')}${link('bills', 'Bills')}${link('quotations', 'Quotations')}${link('projects', 'Projects')}${link('accounts', 'Monthly Accounts')}${link('investment', 'Investment')}${link('enquiries', 'Enquiries')}${link('rates', 'Materials & Rates')}${me.role === 'admin' ? link('users', 'Users') + link('activity', 'Activity') : ''}${link('settings', 'Settings')}${link('account', 'My Account')}</nav>
+        <nav aria-label="Dashboard">${link('overview', 'Home')}${link('insights', 'Insights')}${link('bills', 'Bills')}${link('quotations', 'Quotations')}${link('projects', 'Projects')}${link('accounts', 'Monthly Accounts')}${link('investment', 'Investment')}${link('enquiries', 'Enquiries')}${link('rates', 'Materials & Rates')}${me.role === 'admin' ? link('users', 'Users') + link('activity', 'Activity') : ''}${link('settings', 'Settings')}${link('account', 'My Account')}</nav>
         <div class="who">
           <a class="avatar" href="#/account" aria-label="My Account">${esc(me.name.charAt(0).toUpperCase())}</a>
           <div><b>${esc(me.name)}</b><span>${me.role === 'admin' ? 'Admin' : 'Partner'}</span></div>
@@ -99,7 +101,7 @@ function shell(active, content) {
       </aside>
       <main class="wrap">${content}</main>
       <nav class="tabbar" aria-label="Main">
-        ${tab('overview', 'Overview')}${tab('bills', 'Bills')}${tab('quotations', 'Quotes')}${tab('projects', 'Projects')}
+        ${tab('overview', 'Home')}${tab('bills', 'Bills')}${tab('quotations', 'Quotes')}${tab('projects', 'Projects')}
         <button type="button" class="${moreActive ? 'on' : ''}" id="moreBtn" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.500"/><circle cx="12" cy="12" r="1.500"/><circle cx="19" cy="12" r="1.500"/></svg>More</button>
       </nav>
       <div class="sheet" id="moreSheet" hidden>
@@ -493,7 +495,7 @@ async function billPage(id) {
     const hasList = line.listRate !== null && line.listRate !== undefined && line.listRate !== '';
     if (!hasList || Number(line.rate) === Number(line.listRate)) return '';
     const reset = editable ? ` <button type="button" class="link" data-reset="${index}">Reset</button>` : '';
-    return `Manual · list ${money(line.listRate)}${reset}`;
+    return `Manual · list ${billMoney(line.listRate)}${reset}`;
   }
 
   function drawFixedLines() {
@@ -502,7 +504,7 @@ async function billPage(id) {
     table.innerHTML = `<tr><th>Material</th><th>Size (mm)</th><th>Qty</th><th>Rate / sq m</th><th>GST %</th><th class="n">Area</th><th class="n">Amount</th></tr>
       ${state.lines.map((line, i) => `<tr data-i="${i}">
         <td>${esc(line.glassName)}</td><td>${esc(line.widthMm)} × ${esc(line.heightMm)}</td><td>${esc(line.qty)}</td>
-        <td>${money(line.rate)}<div class="hint" data-hint>${rateHint(line, i)}</div></td><td>${esc(line.gstPercent)}%</td>
+        <td>${billMoney(line.rate)}<div class="hint" data-hint>${rateHint(line, i)}</div></td><td>${esc(line.gstPercent)}%</td>
         <td class="n" data-area>–</td><td class="n" data-amount>–</td>
       </tr>`).join('')}`;
   }
@@ -513,8 +515,8 @@ async function billPage(id) {
   const lineAmounts = [];
   const openLines = new Set(state.lines.map((line, i) => (!line.widthMm || !line.heightMm ? i : -1)).filter((i) => i >= 0));
   const lineSummary = (line, i) => `<td class="line-summary"><button type="button" class="line-open" data-open="${i}" aria-label="Edit line ${i + 1}">
-    <span><b>${esc(line.glassName || 'Glass')}</b><small>${esc(line.widthMm)} × ${esc(line.heightMm)} mm · ${esc(line.qty)} ${Number(line.qty) === 1 ? 'piece' : 'pieces'} · ${money(line.rate || 0)}/sq m</small></span>
-    <em data-sum>${lineAmounts[i] === undefined ? '–' : money(lineAmounts[i])}</em><span class="line-edit">Edit</span></button></td>`;
+    <span><b>${esc(line.glassName || 'Glass')}</b><small>${esc(line.widthMm)} × ${esc(line.heightMm)} mm · ${esc(line.qty)} ${Number(line.qty) === 1 ? 'piece' : 'pieces'} · ${billMoney(line.rate || 0)}/sq m</small></span>
+    <em data-sum>${lineAmounts[i] === undefined ? '–' : billMoney(lineAmounts[i])}</em><span class="line-edit">Edit</span></button></td>`;
 
   function drawLines() {
     if (!editable) {
@@ -576,21 +578,21 @@ async function billPage(id) {
         const row = root.querySelector(`tr[data-i="${i}"]`);
         if (!row) return;
         row.querySelector('[data-area]').textContent = line.areaSqm.toFixed(3);
-        row.querySelector('[data-amount]').textContent = money(line.amount);
+        row.querySelector('[data-amount]').textContent = billMoney(line.amount);
         lineAmounts[i] = line.amount;
         const summary = row.querySelector('[data-sum]');
-        if (summary) summary.textContent = money(line.amount);
+        if (summary) summary.textContent = billMoney(line.amount);
       });
       const t = result.totals;
-      document.getElementById('saveTotal').textContent = `Total ${money(t.grandTotal)}`;
+      document.getElementById('saveTotal').textContent = `Total ${billMoney(t.grandTotal)}`;
       box.innerHTML = `
         <div><span>Total area</span><span>${t.areaSqm} sq m (${t.sqft} sq ft)</span></div>
         <div><span>Total weight</span><span>${t.weightKg} kg</span></div>
-        ${t.extrasAmount ? `<div><span>Glass amount</span><span>${money(t.glassAmount)}</span></div><div><span>Additional charges</span><span>${money(t.extrasAmount)}</span></div>` : ''}
-        <div><span>Basic amount</span><span>${money(t.basic)}</span></div>
-        ${t.taxes.map((tax) => `<div><span>CGST ${tax.percent / 2}%</span><span>${money(tax.cgst)}</span></div><div><span>SGST ${tax.percent / 2}%</span><span>${money(tax.sgst)}</span></div>`).join('')}
-        <div><span>Round off</span><span>${money(t.roundOff)}</span></div>
-        <div class="grand"><span>Grand total</span><span>${money(t.grandTotal)}</span></div>`;
+        ${t.extrasAmount ? `<div><span>Glass amount</span><span>${billMoney(t.glassAmount)}</span></div><div><span>Additional charges</span><span>${billMoney(t.extrasAmount)}</span></div>` : ''}
+        <div><span>Basic amount</span><span>${billMoney(t.basic)}</span></div>
+        ${t.taxes.map((tax) => `<div><span>CGST ${tax.percent / 2}%</span><span>${billMoney(tax.cgst)}</span></div><div><span>SGST ${tax.percent / 2}%</span><span>${billMoney(tax.sgst)}</span></div>`).join('')}
+        <div><span>Round off</span><span>${billMoney(t.roundOff)}</span></div>
+        <div class="grand"><span>Grand total</span><span>${billMoney(t.grandTotal)}</span></div>`;
     } catch (error) {
       box.innerHTML = `<p class="muted">${esc(error.message)}</p>`;
     }
@@ -1363,11 +1365,20 @@ function tidyTop(value) {
   return [1, 1.5, 2, 3, 4, 5, 6, 8, 10].find((tidy) => scaled <= tidy) * step;
 }
 
+// A new shop has months before it opened. Charts start at the first month with any money in them,
+// showing at least three months so a line still has a shape.
+function fromFirstMonth(months) {
+  const busy = (m) => [m.sales, m.confirmedProfit, m.expenses, m.investedSoFar, m.profitSoFar].some((value) => value);
+  const first = months.findIndex(busy);
+  return first < 0 ? months.slice(-3) : months.slice(Math.min(first, months.length - 3));
+}
+const monthsLabel = (months) => (months.length >= 12 ? 'Last 12 months' : `Since ${monthLong(months[0].month)}`);
+
 function trendCard(months) {
   const best = months.reduce((top, month) => (month.sales > top.sales ? month : top), months[0]);
   const hasData = months.some((month) => month.sales !== 0 || month.confirmedProfit !== 0);
   return `<div class="card chart">
-    <div class="chart-head"><h2>Sales and profit</h2><span class="muted">Last 12 months</span></div>
+    <div class="chart-head"><h2>Sales and profit</h2><span class="muted">${esc(monthsLabel(months))}</span></div>
     ${hasData ? `<p class="chart-note">${best.sales > 0 ? `Best month: <b>${esc(monthLong(best.month))}, ${esc(wholeMoney(best.sales))}</b> in sales.` : 'No sales in these months.'}</p>
     <div class="legend"><span><i class="sales"></i>Sales</span><span><i class="profit"></i>Confirmed profit</span><span class="readout" id="trendReadout"></span></div>
     <div class="trend" id="trend" tabindex="0" role="img" aria-label="Sales and confirmed profit for the last 12 months. Use the left and right arrow keys to read a month."></div>`
@@ -1382,7 +1393,7 @@ function paybackCard(o) {
     ? `<b class="gain">${esc(wholeMoney(o.afterExpenses))}</b> profit after shop expenses, <b>${o.recoveredPercent}%</b> of the ${esc(wholeMoney(o.investment))} invested.${o.afterExpenses < o.investment ? ` <b>${esc(wholeMoney(o.investment - o.afterExpenses))}</b> still to earn back.` : ' The investment is fully earned back.'}`
     : `Profit after shop expenses is <b class="loss">${esc(wholeMoney(o.afterExpenses))}</b> so far, against <b>${esc(wholeMoney(o.investment))}</b> invested.`;
   return `<div class="card chart payback-card">
-    <div class="chart-head"><h2>Profit vs invested</h2><span class="muted">Running total, last 12 months</span></div>
+    <div class="chart-head"><h2>Profit vs invested</h2><span class="muted">Running total, ${esc(monthsLabel(o.months).toLowerCase())}</span></div>
     ${hasData ? `<p class="chart-note">${note}</p>
     <div class="legend"><span><i class="sales"></i>Total invested</span><span><i class="profit"></i>Profit after shop expenses</span><span class="readout" id="paybackReadout"></span></div>
     <div class="trend" id="payback" tabindex="0" role="img" aria-label="Total invested and profit after shop expenses, as running totals for the last 12 months. Use the left and right arrow keys to read a month."></div>
@@ -1540,61 +1551,7 @@ async function insightsPage() {
   }
 }
 
-async function overviewPage() {
-  const [o, insights] = await Promise.all([api('/api/overview'), api('/api/insights')]);
-  const row = (label, value, strong) => `<div class="${strong ? 'strong' : ''}"><span>${esc(label)}</span><span>${esc(value)}</span></div>`;
-  const decided = o.won + o.lost;
-  const tableRows = o.months.map((m) => `<tr><td>${esc(monthLong(m.month))}</td><td class="n">${money(m.sales)}</td><td class="n">${money(m.confirmedProfit)}</td><td class="n">${money(m.expenses)}</td><td class="n">${money(m.net)}</td><td class="n">${money(m.investedSoFar)}</td><td class="n">${money(m.profitSoFar)}</td></tr>`).join('');
-  shell('overview', `
-    <div class="head"><h1>Overview</h1></div>
-    <div class="kpis">
-      ${kpi('Total sales', wholeMoney(o.sales), `${o.orders} ${o.orders === 1 ? 'order' : 'orders'} won, before GST`, 'blue', 'projects:all')}
-      ${kpi('Confirmed profit', wholeMoney(o.confirmedProfit), `${o.completed} completed`, o.confirmedProfit < 0 ? 'red' : 'green', 'projects:completed')}
-      ${kpi('Expected profit', wholeMoney(o.expectedProfit), `${o.inProgress} in progress`, o.expectedProfit < 0 ? 'red' : 'amber', 'projects:running')}
-      ${kpi('Money to collect', wholeMoney(o.toCollect), `${wholeMoney(o.received)} received of ${wholeMoney(o.billed)}`, 'red', 'projects:collect')}
-    </div>
-    <div class="card notices-card">
-      <div class="card-head"><h2>Things worth noticing</h2><a class="see-all" href="#/insights">See all insights →</a></div>
-      ${noticeList(insights.notices.slice(0, 3))}
-    </div>
-    <div class="charts">
-      ${trendCard(o.months)}
-      ${splitCard(o)}
-    </div>
-    ${paybackCard(o)}
-    ${fold('More numbers', `    <div class="grid3-cards">
-      <div class="card"><h2>Profit</h2><div class="totals plain">
-        ${row(`Confirmed (${o.completed} completed)`, wholeMoney(o.confirmedProfit))}
-        ${row('Shop expenses', wholeMoney(-o.expenses))}
-        ${row('After shop expenses', wholeMoney(o.afterExpenses), true)}
-        ${row(`Expected (${o.inProgress} in progress)`, wholeMoney(o.expectedProfit))}
-      </div></div>
-      <div class="card"><h2>Money</h2><div class="totals plain">
-        ${row('Billed with GST', wholeMoney(o.billed))}
-        ${row('Received', wholeMoney(o.received))}
-        ${row('Still to collect', wholeMoney(o.toCollect), true)}
-        ${row('Costs still to pay', wholeMoney(o.vendorDue))}
-      </div></div>
-      <div class="card"><h2>Investment</h2><div class="totals plain">
-        ${row('Total invested', wholeMoney(o.investment))}
-        ${row('Earned back so far', o.afterExpenses > 0 ? `${o.recoveredPercent}%` : 'Not yet', true)}
-      </div>
-      <div class="progress" role="img" aria-label="${o.recoveredPercent}% of the investment earned back"><span style="width:${Math.min(o.recoveredPercent, 100)}%"></span></div>
-      ${o.afterExpenses > 0 ? '' : `<p class="muted earned-note">Shop expenses are ${esc(wholeMoney(-o.afterExpenses))} more than confirmed profit so far, so nothing is earned back yet.</p>`}</div>
-      <div class="card"><h2>Quotations</h2><div class="totals plain">
-        ${row('Won', String(o.won))}
-        ${row('Lost', String(o.lost))}
-        ${row('Waiting', String(o.waiting))}
-        ${row('Win rate', decided ? `${Math.round((o.won / decided) * 100)}%` : 'No results yet', true)}
-      </div></div>
-    </div>
-    <details class="card table-view"><summary>See monthly numbers as a table</summary>
-      <div class="scroll"><table><tr><th>Month</th><th class="n">Sales</th><th class="n">Confirmed profit</th><th class="n">Expenses</th><th class="n">After expenses</th><th class="n">Invested so far</th><th class="n">Profit so far</th></tr>${tableRows}</table></div>
-    </details>
-    <p class="muted">Sales and profit leave out GST. Sales count in the month the order was accepted. Confirmed profit counts when a project is completed. Expected profit can change as project costs arrive. This is a guide for running the shop, not an accounting statement.</p>`)}`);
-  wireTrend(o.months);
-  wireTrend(o.months, PAYBACK);
-}
+const overviewPage = () => homePage();
 
 // ----- Summary -----
 // A card in the style of the FinFlow dashboard: total in the head, a thin bar of what makes it up,
@@ -1663,12 +1620,16 @@ function expenseMonthsCard(spent) {
 }
 
 // Everything that matters on one page: where the shop stands, what is owed either way, this month, and each partner's share.
-async function summaryPage() {
+async function homePage() {
   const month = today().slice(0, 7);
-  const [o, inv, dues, now, { shares }, spent, regular] = await Promise.all([
+  const [o, inv, dues, now, { shares }, spent, regular, insights] = await Promise.all([
     api('/api/overview'), api('/api/investments'), api('/api/shop-dues'), api(`/api/accounts?month=${month}`), api('/api/profit-shares'), api('/api/expense-months'),
-    api(`/api/expenses?categories=${encodeURIComponent(REGULAR_COSTS.join(','))}`),
+    api(`/api/expenses?categories=${encodeURIComponent(REGULAR_COSTS.join(','))}`), api('/api/insights'),
   ]);
+  const months = fromFirstMonth(o.months);
+  // Money the shop holds from its own work: what customers paid, less what it paid vendors and for shop costs.
+  const cash = o.received - o.vendorPaid - o.expenses;
+  const settingUp = o.afterExpenses < 0 && inv.spentOnShop > 0;
   const tone = (value) => (value < 0 ? 'loss' : value > 0 ? 'gain' : '');
   const plus = (value) => `${value > 0 ? '+' : ''}${wholeMoney(value)}`;
   const overdue = dues.open.filter((due) => due.due_on < today());
@@ -1682,12 +1643,13 @@ async function summaryPage() {
       <small>Profit after shop expenses</small>
       <b class="hero-number ${tone(o.afterExpenses)}">${esc(plus(o.afterExpenses))}</b>
       <p class="hero-sub">${esc(wholeMoney(o.confirmedProfit))} confirmed profit − ${esc(wholeMoney(o.expenses))} shop expenses</p>
+      ${settingUp ? `<p class="setup-note"><b>Setting up the shop.</b> ${esc(wholeMoney(inv.spentOnShop))} spent so far. Completed projects have earned ${esc(wholeMoney(o.confirmedProfit))} towards it.</p>` : ''}
       <div class="hero-progress"><div class="progress" role="img" aria-label="${earnedBack}% of the investment earned back"><span style="width:${earnedBack}%"></span></div>
         <span>${o.afterExpenses > 0 ? `${earnedBack}% of ${esc(wholeMoney(o.investment))} invested earned back` : `Nothing earned back yet of ${esc(wholeMoney(o.investment))} invested`}</span></div>
-      <a class="see-all" href="#/overview">See the Profit vs invested graph →</a>
+      <a class="see-all" href="#paybackCard" data-go="scroll:paybackCard">See the Profit vs invested graph →</a>
     </div>
     <div class="stats hero-strip">
-      ${stat('Total invested', wholeMoney(o.investment), 'blue', `${wholeMoney(inv.spentOnShop)} spent on shop in all`, 'page:investment')}
+      ${stat('Cash from projects', wholeMoney(cash), cash < 0 ? 'red' : 'blue', cash < 0 ? `${wholeMoney(-cash)} more paid out than collected` : `${wholeMoney(o.received)} in, ${wholeMoney(o.vendorPaid + o.expenses)} out`, 'page:accounts')}
       ${stat('Confirmed profit', wholeMoney(o.confirmedProfit), o.confirmedProfit < 0 ? 'red' : 'green', `${o.completed} completed · ${wholeMoney(o.expectedProfit)} expected`, 'projects:completed')}
       ${stat('We owe', wholeMoney(weOwe), weOwe > 0 ? 'red' : 'green', `${wholeMoney(o.vendorDue)} vendors · ${wholeMoney(dues.total)} shop bills`, 'scroll:oweCard')}
       ${stat('Owed to us', wholeMoney(o.toCollect), o.toCollect > 0 ? 'amber' : 'green', `${wholeMoney(o.received)} received`, 'projects:collect')}
@@ -1721,33 +1683,48 @@ async function summaryPage() {
 
   const shareCard = flowCard({
     title: 'Profit share',
-    total: plus(o.afterExpenses),
-    tone: tone(o.afterExpenses),
+    total: o.afterExpenses > 0 ? wholeMoney(o.afterExpenses) : 'Not in profit yet',
+    tone: o.afterExpenses > 0 ? 'gain' : '',
     action: me.role === 'admin' ? '<button type="button" class="btn small" id="editShares">Edit</button>' : '',
     segments: shares.map((s) => ({ label: `${s.person} ${s.percent}%`, value: s.percent, colour: colour(s.person) })),
     rows: shares.map((s) => ({
-      label: `${s.person} · ${s.percent}%`,
-      sub: `${wholeMoney((o.confirmedProfit * s.percent) / 100)} of confirmed profit`,
-      value: plus((o.afterExpenses * s.percent) / 100),
-      tone: tone(o.afterExpenses),
+      label: `${nameOf(s.person)} · ${s.percent}%`,
+      sub: o.afterExpenses > 0 ? `${wholeMoney((o.confirmedProfit * s.percent) / 100)} of confirmed profit` : 'Share starts once the shop is in profit',
+      value: o.afterExpenses > 0 ? wholeMoney((o.afterExpenses * s.percent) / 100) : '–',
+      tone: o.afterExpenses > 0 ? 'gain' : '',
       colour: colour(s.person),
     })),
     foot: shares.length
-      ? { label: o.afterExpenses < 0 ? 'Shortfall to share' : 'Profit to share', sub: 'After shop expenses. Confirmed profit only.', value: plus(o.afterExpenses), tone: tone(o.afterExpenses) }
+      ? (o.afterExpenses > 0
+        ? { label: 'Profit to share', sub: 'Confirmed profit after shop expenses', value: wholeMoney(o.afterExpenses), tone: 'gain' }
+        : { label: 'Not in profit yet', sub: `Shop expenses are ${wholeMoney(-o.afterExpenses)} more than confirmed profit, so there is nothing to share yet.`, value: '₹0' })
       : { label: 'No split set yet', sub: me.role === 'admin' ? 'Use Edit to enter each partner\'s percent' : 'Ask the admin to set it', value: '' },
   });
 
-  shell('summary', `
-    <div class="head"><h1>Summary</h1></div>
+  const tableRows = months.map((m) => `<tr><td>${esc(monthLong(m.month))}</td><td class="n">${money(m.sales)}</td><td class="n">${money(m.confirmedProfit)}</td><td class="n">${money(m.expenses)}</td><td class="n">${money(m.net)}</td><td class="n">${money(m.investedSoFar)}</td><td class="n">${money(m.profitSoFar)}</td></tr>`).join('');
+  shell('overview', `
+    <div class="head"><h1>Home</h1></div>
     <div id="msg"></div>
     ${hero}
+    ${insights.notices.length ? `<div class="card notices-card"><div class="card-head"><h2>Things worth noticing</h2><a class="see-all" href="#/insights">See all insights →</a></div>${noticeList(insights.notices.slice(0, 3))}</div>` : ''}
     <div class="flow-grid three">
       <div id="oweCard">${oweCard}</div>
       ${monthCard}
       ${shareCard}
     </div>
+    ${fold('Sales, profit and investment charts', `<div class="charts home-charts">
+      ${trendCard(months)}
+      <div id="paybackCard">${paybackCard({ ...o, months })}</div>
+    </div>`)}
     ${fold('Rent, staff and expenses by month', `<div class="flow-grid regular-grid">${REGULAR_COSTS.map((category) => regularCostCard(category, regular.expenses, dues)).join('')}</div>
-    ${expenseMonthsCard(spent)}`)}`);
+    ${expenseMonthsCard(spent)}`)}
+    ${fold('Where your sales money goes', `<div class="charts single">${splitCard(o)}</div>
+    <details class="card table-view"><summary>See monthly numbers as a table</summary>
+      <div class="scroll"><table><tr><th>Month</th><th class="n">Sales</th><th class="n">Confirmed profit</th><th class="n">Expenses</th><th class="n">After expenses</th><th class="n">Invested so far</th><th class="n">Profit so far</th></tr>${tableRows}</table></div>
+    </details>
+    <p class="muted">Sales and profit leave out GST. Sales count in the month the order was accepted. Confirmed profit counts when a project is completed. This is a guide for running the shop, not an accounting statement.</p>`)}`);
+  wireTrend(months);
+  wireTrend(months, PAYBACK);
   root.querySelectorAll('[data-open-month]').forEach((link) => {
     link.onclick = () => { chosenMonth = link.dataset.openMonth; };
   });
@@ -1771,7 +1748,7 @@ async function summaryPage() {
       onSave: async (values) => {
         const list = names.map((_, index) => ({ person: values[`person${index}`], percent: values[`percent${index}`] })).filter((s) => s.percent !== '');
         await api('/api/profit-shares', 'PUT', { shares: list });
-        await summaryPage();
+        await homePage();
         showToast('Profit share saved');
       },
     });
@@ -2764,7 +2741,7 @@ async function route() {
   try {
     if (page === 'bill') await billPage(id);
     else if (page === 'insights') await insightsPage();
-    else if (page === 'summary') await summaryPage();
+    else if (page === 'summary') { location.replace('#/overview'); return; }
     else if (page === 'bills') await billsPage();
     else if (page === 'quotations') await quotationsPage();
     else if (page === 'projects') await projectsPage();
