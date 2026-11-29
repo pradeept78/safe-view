@@ -1581,56 +1581,118 @@ async function overviewPage() {
 
 // ----- Summary -----
 // Everything that matters on one page: money in, profit, what is owed either way, and each partner's share.
+// A card in the style of the FinFlow dashboard: total in the head, a thin bar of what makes it up,
+// rows that open their page, and a tinted last line with the answer.
+function flowCard({ title, total, tone = '', segments = [], rows, foot, action = '' }) {
+  const sum = segments.reduce((all, part) => all + Math.max(part.value, 0), 0);
+  const bar = sum > 0 ? `<div class="flow-bar" role="img" aria-label="${esc(title)}: ${esc(segments.filter((part) => part.value > 0).map((part) => `${part.label} ${wholeMoney(part.value)}`).join(', '))}">${segments.filter((part) => part.value > 0).map((part) => `<i title="${esc(part.label)} ${esc(wholeMoney(part.value))}" style="flex-grow:${part.value / sum};background:${part.colour}"></i>`).join('')}</div>` : '';
+  const line = (row) => {
+    const inner = `<span class="flow-label">${row.colour ? `<i style="background:${row.colour}"></i>` : ''}<span><b>${esc(row.label)}</b>${row.sub ? `<small>${esc(row.sub)}</small>` : ''}</span></span><span class="flow-value ${row.tone || ''}">${esc(row.value)}${row.href ? '<em aria-hidden="true">→</em>' : ''}</span>`;
+    return row.href ? `<a class="flow-row" href="${esc(row.href)}">${inner}</a>` : `<div class="flow-row">${inner}</div>`;
+  };
+  return `<section class="card flow-card">
+    <div class="flow-head"><h2>${esc(title)}</h2><span class="flow-actions">${action}<b class="flow-total ${tone}">${esc(total)}</b></span></div>
+    ${bar}
+    <div class="flow-rows">${rows.map(line).join('') || '<p class="muted flow-empty">Nothing here.</p>'}</div>
+    ${foot ? `<div class="flow-foot ${foot.tone || ''}"><span><b>${esc(foot.label)}</b>${foot.sub ? `<small>${esc(foot.sub)}</small>` : ''}</span><b>${esc(foot.value)}</b></div>` : ''}
+  </section>`;
+}
+
+// Everything that matters on one page: where the shop stands, what is owed either way, this month, and each partner's share.
 async function summaryPage() {
   const month = today().slice(0, 7);
   const [o, inv, dues, now, { shares }] = await Promise.all([
     api('/api/overview'), api('/api/investments'), api('/api/shop-dues'), api(`/api/accounts?month=${month}`), api('/api/profit-shares'),
   ]);
-  const row = (label, value, strong, tone) => `<div class="${strong ? 'strong' : ''}"><span>${esc(label)}</span><span class="${tone || ''}">${esc(value)}</span></div>`;
-  const signed = (value) => (value < 0 ? 'loss' : value > 0 ? 'gain' : '');
-  const overdue = dues.open.filter((due) => due.due_on < today()).length;
+  const tone = (value) => (value < 0 ? 'loss' : value > 0 ? 'gain' : '');
+  const plus = (value) => `${value > 0 ? '+' : ''}${wholeMoney(value)}`;
+  const overdue = dues.open.filter((due) => due.due_on < today());
   const weOwe = o.vendorDue + dues.total;
-  const shareRows = shares.map((s) => `<tr><td>${esc(s.person)}</td><td class="n">${s.percent}%</td>
-    <td class="n">${money((o.confirmedProfit * s.percent) / 100)}</td><td class="n ${signed(o.afterExpenses)}">${money((o.afterExpenses * s.percent) / 100)}</td></tr>`).join('');
+  const earnedBack = Math.max(0, Math.min(100, o.recoveredPercent));
+  const order = [...inv.people, ...inv.byPerson.map((p) => p.person), ...shares.map((s) => s.person)];
+  const colour = (person) => PERSON_COLOURS[[...new Set(order)].indexOf(person) % PERSON_COLOURS.length];
+
+  const hero = `<section class="card summary-hero">
+    <div class="hero-main">
+      <small>Profit after shop expenses</small>
+      <b class="hero-number ${tone(o.afterExpenses)}">${esc(plus(o.afterExpenses))}</b>
+      <p class="hero-sub">${esc(wholeMoney(o.confirmedProfit))} confirmed profit − ${esc(wholeMoney(o.expenses))} shop expenses</p>
+      <div class="hero-progress"><div class="progress" role="img" aria-label="${earnedBack}% of the investment earned back"><span style="width:${earnedBack}%"></span></div>
+        <span>${o.afterExpenses > 0 ? `${earnedBack}% of ${esc(wholeMoney(o.investment))} invested earned back` : `Nothing earned back yet of ${esc(wholeMoney(o.investment))} invested`}</span></div>
+      <a class="see-all" href="#/overview">See the Profit vs invested graph →</a>
+    </div>
+    <div class="stats hero-strip">
+      ${stat('Total invested', wholeMoney(o.investment), 'blue', `${wholeMoney(inv.spentOnShop)} spent on shop in all`, 'page:investment')}
+      ${stat('Confirmed profit', wholeMoney(o.confirmedProfit), o.confirmedProfit < 0 ? 'red' : 'green', `${o.completed} completed · ${wholeMoney(o.expectedProfit)} expected`, 'projects:completed')}
+      ${stat('We owe', wholeMoney(weOwe), weOwe > 0 ? 'red' : 'green', `${wholeMoney(o.vendorDue)} vendors · ${wholeMoney(dues.total)} shop bills`, 'scroll:oweCard')}
+      ${stat('Owed to us', wholeMoney(o.toCollect), o.toCollect > 0 ? 'amber' : 'green', `${wholeMoney(o.received)} received`, 'projects:collect')}
+    </div>
+  </section>`;
+
+  const oweCard = flowCard({
+    title: 'Money we owe',
+    total: wholeMoney(weOwe),
+    tone: weOwe > 0 ? 'loss' : 'gain',
+    segments: [{ label: 'Vendors', value: o.vendorDue, colour: 'var(--split-installation)' }, ...dues.open.map((due, index) => ({ label: due.description || due.category, value: due.amount, colour: index % 2 ? 'var(--split-other)' : 'var(--split-shop)' }))],
+    rows: [
+      ...(o.vendorDue > 0 ? [{ label: 'Vendors still to pay', sub: 'Project costs not paid yet', value: wholeMoney(o.vendorDue), tone: 'loss', href: '#/projects', colour: 'var(--split-installation)' }] : []),
+      ...dues.open.map((due, index) => ({ label: due.description || due.category, sub: `${due.category} · due ${shortDate(due.due_on)}${due.due_on < today() ? ' · overdue' : ''}`, value: wholeMoney(due.amount), tone: 'loss', href: '#/accounts', colour: index % 2 ? 'var(--split-other)' : 'var(--split-shop)' })),
+    ],
+    foot: weOwe > 0 ? { label: 'Cash needed to clear', sub: overdue.length ? `${overdue.length} shop ${overdue.length === 1 ? 'bill is' : 'bills are'} overdue` : 'Nothing overdue', value: wholeMoney(weOwe), tone: 'loss' } : { label: 'All paid up', value: '₹0', tone: 'gain' },
+  });
+
+  const monthCard = flowCard({
+    title: monthLong(month),
+    total: plus(now.leftOver),
+    tone: tone(now.leftOver),
+    segments: now.byCategory.map((c, index) => ({ label: c.category, value: c.amount, colour: SPLIT_COLOURS[['Glass', 'Installation', 'Transport', 'Other costs', 'Shop expenses', 'Left over'][index % 6]] })),
+    rows: [
+      { label: 'Money in', sub: `${wholeMoney(now.cashIn)} cash · ${wholeMoney(now.onlineIn)} online`, value: wholeMoney(now.moneyIn), tone: now.moneyIn > 0 ? 'gain' : '', href: '#/accounts' },
+      { label: 'Project costs paid', sub: 'Paid to vendors this month', value: wholeMoney(-now.vendorPaid), href: '#/accounts' },
+      ...now.byCategory.map((c, index) => ({ label: c.category, sub: 'Shop expense', value: wholeMoney(-c.amount), href: '#/accounts', colour: SPLIT_COLOURS[['Glass', 'Installation', 'Transport', 'Other costs', 'Shop expenses', 'Left over'][index % 6]] })),
+    ],
+    foot: { label: 'Left over this month', sub: 'Money in, less project costs and shop expenses paid', value: plus(now.leftOver), tone: tone(now.leftOver) },
+  });
+
+  const shareCard = flowCard({
+    title: 'Profit share',
+    total: plus(o.afterExpenses),
+    tone: tone(o.afterExpenses),
+    action: me.role === 'admin' ? '<button type="button" class="btn small" id="editShares">Edit</button>' : '',
+    segments: shares.map((s) => ({ label: `${s.person} ${s.percent}%`, value: s.percent, colour: colour(s.person) })),
+    rows: shares.map((s) => ({
+      label: `${s.person} · ${s.percent}%`,
+      sub: `${wholeMoney((o.confirmedProfit * s.percent) / 100)} of confirmed profit`,
+      value: plus((o.afterExpenses * s.percent) / 100),
+      tone: tone(o.afterExpenses),
+      colour: colour(s.person),
+    })),
+    foot: shares.length
+      ? { label: o.afterExpenses < 0 ? 'Shortfall to share' : 'Profit to share', sub: 'After shop expenses. Confirmed profit only.', value: plus(o.afterExpenses), tone: tone(o.afterExpenses) }
+      : { label: 'No split set yet', sub: me.role === 'admin' ? 'Use Edit to enter each partner\'s percent' : 'Ask the admin to set it', value: '' },
+  });
+
+  const investCard = flowCard({
+    title: 'Investment',
+    total: wholeMoney(o.investment),
+    tone: 'blue',
+    segments: inv.byPerson.map((p) => ({ label: p.person, value: p.amount, colour: colour(p.person) })),
+    rows: [
+      ...inv.byPerson.map((p) => ({ label: p.person, sub: `${o.investment > 0 ? Math.round((p.amount / o.investment) * 100) : 0}% of the investment`, value: wholeMoney(p.amount), href: '#/investment', colour: colour(p.person) })),
+      { label: 'Paid from shop money', sub: 'Shop expenses paid from project profit', value: wholeMoney(inv.shopExpenses), href: '#/accounts' },
+    ],
+    foot: { label: 'Total spent on shop', sub: 'Investment plus shop expenses', value: wholeMoney(inv.spentOnShop) },
+  });
+
   shell('summary', `
     <div class="head"><h1>Summary</h1></div>
     <div id="msg"></div>
-    <div class="kpis">
-      ${kpi('Total invested', wholeMoney(o.investment), `${wholeMoney(inv.spentOnShop)} spent on shop in all`, 'blue', 'page:investment')}
-      ${kpi('Confirmed profit', wholeMoney(o.confirmedProfit), `${o.completed} completed ${o.completed === 1 ? 'project' : 'projects'}`, o.confirmedProfit < 0 ? 'red' : 'green', 'projects:completed')}
-      ${kpi('Profit after shop expenses', wholeMoney(o.afterExpenses), `${wholeMoney(o.expenses)} shop expenses so far`, o.afterExpenses < 0 ? 'red' : 'green', 'page:accounts')}
-      ${kpi('Expected profit', wholeMoney(o.expectedProfit), `${o.inProgress} in progress`, o.expectedProfit < 0 ? 'red' : 'amber', 'projects:running')}
-    </div>
-    <div class="grid3-cards summary-cards">
-      <div class="card"><div class="card-head"><h2>Money owed to us</h2><a class="see-all" href="#/projects">Projects →</a></div><div class="totals plain">
-        ${row('Customers still to pay', wholeMoney(o.toCollect), false, o.toCollect > 0 ? 'loss' : '')}
-        ${row('Billed with GST', wholeMoney(o.billed))}
-        ${row('Received', wholeMoney(o.received), true)}
-      </div></div>
-      <div class="card"><div class="card-head"><h2>Money we owe</h2><a class="see-all" href="#/accounts">Bills to pay →</a></div><div class="totals plain">
-        ${row('Vendors still to pay', wholeMoney(o.vendorDue), false, o.vendorDue > 0 ? 'loss' : '')}
-        ${row(`Shop bills to pay${overdue ? ` (${overdue} overdue)` : ''}`, wholeMoney(dues.total), false, dues.total > 0 ? 'loss' : '')}
-        ${row('Total we owe', wholeMoney(weOwe), true, weOwe > 0 ? 'loss' : '')}
-      </div>
-      ${dues.open.length ? `<ul class="due-mini">${dues.open.slice(0, 4).map((due) => `<li><span>${esc(due.description || due.category)}</span><span>${esc(wholeMoney(due.amount))}</span></li>`).join('')}</ul>` : ''}</div>
-      <div class="card"><div class="card-head"><h2>${esc(monthLong(month))}</h2><a class="see-all" href="#/accounts">Monthly Accounts →</a></div><div class="totals plain">
-        ${row('Money in', wholeMoney(now.moneyIn))}
-        ${row('Project costs paid', wholeMoney(-now.vendorPaid))}
-        ${row('Shop expenses', wholeMoney(-now.expensesTotal))}
-        ${row('Left over this month', wholeMoney(now.leftOver), true, signed(now.leftOver))}
-      </div>
-      ${now.byCategory.length ? `<ul class="due-mini">${now.byCategory.map((c) => `<li><span>${esc(c.category)}</span><span>${esc(wholeMoney(c.amount))}</span></li>`).join('')}</ul>` : ''}</div>
-      <div class="card"><div class="card-head"><h2>Investment by person</h2><a class="see-all" href="#/investment">Investment →</a></div><div class="totals plain">
-        ${inv.byPerson.map((p) => row(p.person, wholeMoney(p.amount))).join('') || '<p class="muted">Nothing added yet.</p>'}
-        ${row('Total invested', wholeMoney(o.investment), true)}
-      </div></div>
-    </div>
-    <div class="card">
-      <div class="card-head"><h2>Profit share</h2>${me.role === 'admin' ? '<button type="button" class="btn" id="editShares">Edit Shares</button>' : ''}</div>
-      ${shares.length ? `<div class="scroll"><table class="share-table"><tr><th>Partner</th><th class="n">Share</th><th class="n">Of confirmed profit</th><th class="n">Of profit after shop expenses</th></tr>${shareRows}
-        <tr class="total-row"><td>Total</td><td class="n">100%</td><td class="n">${money(o.confirmedProfit)}</td><td class="n ${signed(o.afterExpenses)}">${money(o.afterExpenses)}</td></tr></table></div>
-      <p class="muted" style="margin-bottom:0">Profit after shop expenses is what is really left to share. While it is below zero, each partner's part shows their share of the shortfall.</p>`
-    : `<p class="muted" style="margin:0">No profit split set yet.${me.role === 'admin' ? ' Use Edit Shares to enter each partner\'s percent.' : ' Ask the admin to set it.'}</p>`}
+    ${hero}
+    <div class="flow-grid">
+      <div id="oweCard">${oweCard}</div>
+      ${monthCard}
+      ${shareCard}
+      ${investCard}
     </div>`);
   const edit = document.getElementById('editShares');
   if (!edit) return;
