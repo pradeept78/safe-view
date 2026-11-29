@@ -57,7 +57,14 @@ function registerOverview(app, { db, requireLogin }) {
       const monthSales = sum(orders.filter((order) => order.date.startsWith(month)), 'value');
       const monthProfit = sum(finished.filter((order) => (order.completedOn || '').startsWith(month)), 'profit');
       const monthExpenses = round2(db.prepare('SELECT SUM(amount) AS amount FROM expenses WHERE date LIKE ?').get(`${month}-%`).amount || 0);
-      return { month, sales: monthSales, confirmedProfit: monthProfit, expenses: monthExpenses, net: round2(monthProfit - monthExpenses) };
+      // Running totals up to the end of the month, from the very first entry, for the payback chart.
+      const end = `${month}-31`;
+      const investedSoFar = round2(db.prepare('SELECT SUM(amount) AS amount FROM investments WHERE date <= ?').get(end).amount || 0);
+      const expensesSoFar = db.prepare('SELECT SUM(amount) AS amount FROM expenses WHERE date <= ?').get(end).amount || 0;
+      const profitSoFar = round2(sum(finished.filter((order) => order.completedOn && order.completedOn <= end), 'profit') - expensesSoFar);
+      return {
+        month, sales: monthSales, confirmedProfit: monthProfit, expenses: monthExpenses, net: round2(monthProfit - monthExpenses), investedSoFar, profitSoFar,
+      };
     });
 
     // Where the sales money went. Small cost types share one slice so the bar stays readable.

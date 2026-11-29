@@ -96,6 +96,7 @@ Confirmed profit comes from completed projects. Expected profit comes from proje
 - Insights lists things worth noticing, money owed by age, top customers, best-selling glass and the vendors you pay most. Each item opens the related project or page.
 - Search (Cmd+K, or the search button) finds any bill by customer, phone or number from every page.
 - A waiting quotation shows Mark as Won, Mark as Lost and a call date at the top. An enquiry has Make Quote, which starts a bill with its details.
+- Overview has a Profit vs invested graph: running totals of the money invested and the profit after shop expenses, so you can see when the investment is earned back.
 - Investment shows Total spent on shop: the partners' investment plus shop expenses paid from the shop's own money.
 - Investment has Paste many: paste lines like "30/10/2026 Lighting board 12,000", check the preview, and save them all at once.
 - Quick add, in the sidebar or top bar, records payments, costs, expenses and investment from any page.

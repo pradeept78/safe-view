@@ -96,6 +96,9 @@ test('totals use won orders before GST, and count all money in and out', async (
   assert.equal(current.month, month);
   assert.equal(current.sales, 10000);
   assert.equal(current.confirmedProfit, 0);
+  assert.equal(current.investedSoFar, 50000);
+  assert.equal(current.profitSoFar, -1000);
+  assert.equal(body.months[10].investedSoFar, 0);
 
   await call(admin, 'PUT', `/api/projects/${won}/status`, { status: 'completed', completedOn: `${month}-05` });
   const done = (await call(admin, 'GET', '/api/overview')).body;
@@ -103,6 +106,8 @@ test('totals use won orders before GST, and count all money in and out', async (
   assert.equal(done.afterExpenses, 5000);
   assert.equal(done.recoveredPercent, 10);
   assert.equal(done.months[11].confirmedProfit, 6000);
+  assert.equal(done.months[11].profitSoFar, 5000);
+  assert.equal(done.months[11].investedSoFar, 50000);
 });
 
 test('a revised bill counts once, at its new value', async () => {

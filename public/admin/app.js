@@ -1356,11 +1356,32 @@ function trendCard(months) {
   </div>`;
 }
 
+// How the profit made so far compares with the money put into the shop, month by month.
+function paybackCard(o) {
+  const hasData = o.investment > 0 || o.months.some((month) => month.profitSoFar !== 0);
+  const note = o.afterExpenses > 0
+    ? `<b class="gain">${esc(wholeMoney(o.afterExpenses))}</b> profit after shop expenses, <b>${o.recoveredPercent}%</b> of the ${esc(wholeMoney(o.investment))} invested.${o.afterExpenses < o.investment ? ` <b>${esc(wholeMoney(o.investment - o.afterExpenses))}</b> still to earn back.` : ' The investment is fully earned back.'}`
+    : `Profit after shop expenses is <b class="loss">${esc(wholeMoney(o.afterExpenses))}</b> so far, against <b>${esc(wholeMoney(o.investment))}</b> invested.`;
+  return `<div class="card chart payback-card">
+    <div class="chart-head"><h2>Profit vs invested</h2><span class="muted">Running total, last 12 months</span></div>
+    ${hasData ? `<p class="chart-note">${note}</p>
+    <div class="legend"><span><i class="sales"></i>Total invested</span><span><i class="profit"></i>Profit after shop expenses</span><span class="readout" id="paybackReadout"></span></div>
+    <div class="trend" id="payback" tabindex="0" role="img" aria-label="Total invested and profit after shop expenses, as running totals for the last 12 months. Use the left and right arrow keys to read a month."></div>
+    <p class="muted split-help">Profit counts when a project is completed, less shop expenses. The investment is earned back when the green line reaches the blue one.</p>`
+    : '<p class="muted chart-empty">Nothing to show yet. This fills in as you add investment and complete projects.</p>'}
+  </div>`;
+}
+
+const TREND = { box: 'trend', readout: 'trendReadout', first: 'sales', second: 'confirmedProfit', fill: true, say: (m) => `${wholeMoney(m.sales)} sales, ${wholeMoney(m.confirmedProfit)} profit` };
+const PAYBACK = { box: 'payback', readout: 'paybackReadout', first: 'investedSoFar', second: 'profitSoFar', fill: false, say: (m) => `${wholeMoney(m.investedSoFar)} invested, ${wholeMoney(m.profitSoFar)} profit` };
+
 // Drawn at the real pixel width, so labels stay the same size on a phone.
-function wireTrend(months) {
-  const box = document.getElementById('trend');
+// The first line is drawn in the sales colour and the second in the profit colour.
+function wireTrend(months, chart = TREND) {
+  const box = document.getElementById(chart.box);
   if (!box) return;
-  const readout = document.getElementById('trendReadout');
+  const readout = document.getElementById(chart.readout);
+  const [first, second] = [chart.first, chart.second];
   const last = months.length - 1;
   let picked = last;
   let drawnWidth = 0;
@@ -1372,28 +1393,29 @@ function wireTrend(months) {
     drawnWidth = width;
     const height = width < 480 ? 165 : 230;
     const floor = height - 26;
-    const values = months.flatMap((month) => [month.sales, month.confirmedProfit]);
+    const values = months.flatMap((month) => [month[first], month[second]]);
     const top = tidyTop(Math.max(...values, 0));
     const lowest = Math.min(...values, 0);
     const bottom = lowest < 0 ? -tidyTop(-lowest) : 0;
     const x = (index) => left + (index * (width - left - right)) / last;
     const y = (value) => 14 + ((top - value) / (top - bottom)) * (floor - 14);
     const line = (key) => months.map((month, index) => `${index ? 'L' : 'M'}${x(index).toFixed(1)},${y(month[key]).toFixed(1)}`).join(' ');
-    const area = `${line('sales')} L${x(last).toFixed(1)},${y(0).toFixed(1)} L${x(0).toFixed(1)},${y(0).toFixed(1)} Z`;
+    const area = `${line(first)} L${x(last).toFixed(1)},${y(0).toFixed(1)} L${x(0).toFixed(1)},${y(0).toFixed(1)} Z`;
     const every = width < 480 ? 3 : width < 700 ? 2 : 1;
     const month = months[picked];
     box.innerHTML = `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true">
       <defs><linearGradient id="salesFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-opacity=".24"/><stop offset="100%" stop-opacity="0"/></linearGradient></defs>
       ${[...new Set([top, top / 2, 0, bottom])].filter((tick, index, all) => all.slice(0, index).every((kept) => Math.abs(y(kept) - y(tick)) >= 16)).map((tick) => `<line class="grid-line" x1="${left}" x2="${width - right}" y1="${y(tick)}" y2="${y(tick)}"/><text class="axis" x="${left - 8}" y="${y(tick) + 4}" text-anchor="end">${esc(shortMoney(tick).replace('.0', ''))}</text>`).join('')}
-      <path d="${area}" fill="url(#salesFill)"/>
-      <path class="trend-line sales" d="${line('sales')}"/>
-      <path class="trend-line profit" d="${line('confirmedProfit')}"/>
+      ${chart.fill ? `<path d="${area}" fill="url(#salesFill)"/>` : ''}
+      ${bottom < 0 ? `<line class="zero-line" x1="${left}" x2="${width - right}" y1="${y(0)}" y2="${y(0)}"/>` : ''}
+      <path class="trend-line sales" d="${line(first)}"/>
+      <path class="trend-line profit" d="${line(second)}"/>
       <line class="pick-line" x1="${x(picked)}" x2="${x(picked)}" y1="14" y2="${floor}"/>
-      <circle class="pick-dot sales" cx="${x(picked)}" cy="${y(month.sales)}" r="5"/>
-      <circle class="pick-dot profit" cx="${x(picked)}" cy="${y(month.confirmedProfit)}" r="5"/>
+      <circle class="pick-dot sales" cx="${x(picked)}" cy="${y(month[first])}" r="5"/>
+      <circle class="pick-dot profit" cx="${x(picked)}" cy="${y(month[second])}" r="5"/>
       ${months.map((item, index) => ((last - index) % every ? '' : `<text class="axis" x="${x(index)}" y="${height - 6}" text-anchor="${index === last ? 'end' : index === 0 ? 'start' : 'middle'}">${esc(monthName(item.month))}</text>`)).join('')}
     </svg>`;
-    readout.textContent = `${monthLong(month.month)}: ${wholeMoney(month.sales)} sales, ${wholeMoney(month.confirmedProfit)} profit`;
+    readout.textContent = `${monthLong(month.month)}: ${chart.say(month)}`;
   };
   const pick = (index) => {
     const next = Math.max(0, Math.min(last, index));
@@ -1503,7 +1525,7 @@ async function overviewPage() {
   const [o, insights] = await Promise.all([api('/api/overview'), api('/api/insights')]);
   const row = (label, value, strong) => `<div class="${strong ? 'strong' : ''}"><span>${esc(label)}</span><span>${esc(value)}</span></div>`;
   const decided = o.won + o.lost;
-  const tableRows = o.months.map((m) => `<tr><td>${esc(monthLong(m.month))}</td><td class="n">${money(m.sales)}</td><td class="n">${money(m.confirmedProfit)}</td><td class="n">${money(m.expenses)}</td><td class="n">${money(m.net)}</td></tr>`).join('');
+  const tableRows = o.months.map((m) => `<tr><td>${esc(monthLong(m.month))}</td><td class="n">${money(m.sales)}</td><td class="n">${money(m.confirmedProfit)}</td><td class="n">${money(m.expenses)}</td><td class="n">${money(m.net)}</td><td class="n">${money(m.investedSoFar)}</td><td class="n">${money(m.profitSoFar)}</td></tr>`).join('');
   shell('overview', `
     <div class="head"><h1>Overview</h1></div>
     <div class="kpis">
@@ -1520,6 +1542,7 @@ async function overviewPage() {
       ${trendCard(o.months)}
       ${splitCard(o)}
     </div>
+    ${paybackCard(o)}
     ${fold('More numbers', `    <div class="grid3-cards">
       <div class="card"><h2>Profit</h2><div class="totals plain">
         ${row(`Confirmed (${o.completed} completed)`, wholeMoney(o.confirmedProfit))}
@@ -1547,10 +1570,11 @@ async function overviewPage() {
       </div></div>
     </div>
     <details class="card table-view"><summary>See monthly numbers as a table</summary>
-      <div class="scroll"><table><tr><th>Month</th><th class="n">Sales</th><th class="n">Confirmed profit</th><th class="n">Expenses</th><th class="n">After expenses</th></tr>${tableRows}</table></div>
+      <div class="scroll"><table><tr><th>Month</th><th class="n">Sales</th><th class="n">Confirmed profit</th><th class="n">Expenses</th><th class="n">After expenses</th><th class="n">Invested so far</th><th class="n">Profit so far</th></tr>${tableRows}</table></div>
     </details>
     <p class="muted">Sales and profit leave out GST. Sales count in the month the order was accepted. Confirmed profit counts when a project is completed. Expected profit can change as project costs arrive. This is a guide for running the shop, not an accounting statement.</p>`)}`);
   wireTrend(o.months);
+  wireTrend(o.months, PAYBACK);
 }
 
 // ----- Quotation report -----
