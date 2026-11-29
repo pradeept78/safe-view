@@ -96,6 +96,8 @@ test('every dashboard screen works on a phone and a computer', { skip, timeout: 
   const home = await page.$eval('main', (main) => main.innerText);
   assert.match(home, /Profit after shop expenses/);
   assert.match(home, /Cash from projects/);
+  assert.match(home, /Where the money came from/);
+  assert.match(home, /Partners paid directly/);
   await page.evaluate(() => { location.hash = '#/summary'; });
   await page.waitForFunction(() => location.hash === '#/overview');
 
